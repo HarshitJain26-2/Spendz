@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Mail, Lock, Eye, EyeOff, AlertCircle } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/ui/Button';
@@ -120,7 +119,7 @@ export default function SignInScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* Spendz Branding Header */}
-          <Animated.View entering={FadeInDown.delay(100).duration(500)} style={styles.header}>
+          <View style={styles.header}>
             <View style={styles.logoWrapper}>
               <Image
                 source={require('@/assets/images/spendz-logo.png')}
@@ -132,12 +131,11 @@ export default function SignInScreen() {
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Sign in to continue managing your money.
             </Text>
-          </Animated.View>
+          </View>
 
           {/* General Error Banner */}
           {!!generalError && (
-            <Animated.View
-              entering={FadeInDown.duration(300)}
+            <View
               style={[
                 styles.errorBanner,
                 { backgroundColor: colors.expenseLight, borderColor: colors.expense },
@@ -147,11 +145,11 @@ export default function SignInScreen() {
               <Text style={[styles.errorBannerText, { color: colors.expense }]}>
                 {generalError}
               </Text>
-            </Animated.View>
+            </View>
           )}
 
           {/* Form Fields */}
-          <Animated.View entering={FadeInDown.delay(200).duration(500)} style={styles.form}>
+          <View style={styles.form}>
             {/* Email Input */}
             <Input
               label="Email"
@@ -224,17 +222,17 @@ export default function SignInScreen() {
               fullWidth
               style={styles.signInButton}
             />
-          </Animated.View>
+          </View>
 
           {/* Footer - Create Account Link */}
-          <Animated.View entering={FadeInDown.delay(300).duration(500)} style={styles.footer}>
+          <View style={styles.footer}>
             <Text style={[styles.footerText, { color: colors.textSecondary }]}>
               Don't have an account?{' '}
             </Text>
             <TouchableOpacity onPress={() => router.push('/auth/sign-up')} activeOpacity={0.7}>
               <Text style={[styles.signUpLink, { color: colors.accent }]}>Create account</Text>
             </TouchableOpacity>
-          </Animated.View>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
