@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Mail, Lock, User, Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/ui/Button';
@@ -164,12 +163,11 @@ export default function SignUpScreen() {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.confirmationContent}>
-          <Animated.View
-            entering={FadeInDown.duration(500)}
+          <View
             style={[styles.successIconWrapper, { backgroundColor: colors.incomeLight }]}
           >
             <CheckCircle2 size={48} color={colors.income} />
-          </Animated.View>
+          </View>
 
           <Text style={[styles.title, { color: colors.textPrimary }]}>Account Created</Text>
           <Text style={[styles.confirmationSubtitle, { color: colors.textSecondary }]}>
@@ -200,7 +198,7 @@ export default function SignUpScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* Header */}
-          <Animated.View entering={FadeInDown.delay(100).duration(500)} style={styles.header}>
+          <View style={styles.header}>
             <View style={styles.logoWrapper}>
               <Image
                 source={require('@/assets/images/spendz-logo.png')}
@@ -214,12 +212,11 @@ export default function SignUpScreen() {
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Start tracking your expenses and splits seamlessly.
             </Text>
-          </Animated.View>
+          </View>
 
           {/* General Error Banner */}
           {!!generalError && (
-            <Animated.View
-              entering={FadeInDown.duration(300)}
+            <View
               style={[
                 styles.errorBanner,
                 { backgroundColor: colors.expenseLight, borderColor: colors.expense },
@@ -229,11 +226,11 @@ export default function SignUpScreen() {
               <Text style={[styles.errorBannerText, { color: colors.expense }]}>
                 {generalError}
               </Text>
-            </Animated.View>
+            </View>
           )}
 
           {/* Form Fields */}
-          <Animated.View entering={FadeInDown.delay(200).duration(500)} style={styles.form}>
+          <View style={styles.form}>
             {/* Full Name */}
             <Input
               label="Full Name"
@@ -342,17 +339,17 @@ export default function SignUpScreen() {
               fullWidth
               style={styles.signUpButton}
             />
-          </Animated.View>
+          </View>
 
           {/* Footer - Sign In Link */}
-          <Animated.View entering={FadeInDown.delay(300).duration(500)} style={styles.footer}>
+          <View style={styles.footer}>
             <Text style={[styles.footerText, { color: colors.textSecondary }]}>
               Already have an account?{' '}
             </Text>
             <TouchableOpacity onPress={() => router.push('/auth/sign-in')} activeOpacity={0.7}>
               <Text style={[styles.signInLink, { color: colors.accent }]}>Sign In</Text>
             </TouchableOpacity>
-          </Animated.View>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
