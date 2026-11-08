@@ -10,7 +10,6 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { ArrowLeft, Mail, AlertCircle, CheckCircle2, KeyRound } from 'lucide-react-native';
 import * as Linking from 'expo-linking';
 import { useTheme } from '@/hooks/useTheme';
@@ -92,12 +91,11 @@ export default function ForgotPasswordScreen() {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.successContent}>
-          <Animated.View
-            entering={FadeInDown.duration(500)}
+          <View
             style={[styles.iconWrapper, { backgroundColor: colors.incomeLight }]}
           >
             <CheckCircle2 size={48} color={colors.income} />
-          </Animated.View>
+          </View>
 
           <Text style={[styles.title, { color: colors.textPrimary }]}>Check your email</Text>
           <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
@@ -145,7 +143,7 @@ export default function ForgotPasswordScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* Header */}
-          <Animated.View entering={FadeInDown.delay(100).duration(500)} style={styles.header}>
+          <View style={styles.header}>
             <View
               style={[styles.iconWrapper, { backgroundColor: colors.accentLight }]}
             >
@@ -157,12 +155,11 @@ export default function ForgotPasswordScreen() {
             <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
               Enter your email and we'll send you a password reset link.
             </Text>
-          </Animated.View>
+          </View>
 
           {/* General Error Banner */}
           {!!generalError && (
-            <Animated.View
-              entering={FadeInDown.duration(300)}
+            <View
               style={[
                 styles.errorBanner,
                 { backgroundColor: colors.expenseLight, borderColor: colors.expense },
@@ -172,11 +169,11 @@ export default function ForgotPasswordScreen() {
               <Text style={[styles.errorBannerText, { color: colors.expense }]}>
                 {generalError}
               </Text>
-            </Animated.View>
+            </View>
           )}
 
           {/* Form */}
-          <Animated.View entering={FadeInDown.delay(200).duration(500)} style={styles.form}>
+          <View style={styles.form}>
             <Input
               label="Email"
               placeholder="name@example.com"
@@ -204,7 +201,7 @@ export default function ForgotPasswordScreen() {
               fullWidth
               style={styles.resetButton}
             />
-          </Animated.View>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
