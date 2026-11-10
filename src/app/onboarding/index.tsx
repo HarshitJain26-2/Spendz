@@ -2,10 +2,6 @@ import React from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, {
-  FadeInDown,
-  FadeInUp,
-} from 'react-native-reanimated';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/ui/Button';
 import { typography } from '@/theme/typography';
@@ -21,51 +17,45 @@ export default function WelcomeScreen() {
     >
       <View style={styles.content}>
         {/* Spendz Logo */}
-        <Animated.View
-          entering={FadeInDown.delay(200).duration(600)}
-          style={styles.logoContainer}
-        >
+        <View style={styles.logoContainer}>
           <Image
             source={require('@/assets/images/spendz-logo.png')}
             style={styles.logo}
             resizeMode="contain"
           />
-        </Animated.View>
+        </View>
 
         {/* Title */}
-        <Animated.View entering={FadeInDown.delay(400).duration(600)}>
+        <View>
           <Text style={[styles.title, { color: colors.textPrimary }]}>
             Spendz
           </Text>
-        </Animated.View>
+        </View>
 
         {/* Tagline */}
-        <Animated.View entering={FadeInDown.delay(600).duration(600)}>
+        <View>
           <Text style={[styles.tagline, { color: colors.accent }]}>
             Track. Split. Spend smart.
           </Text>
-        </Animated.View>
+        </View>
 
         {/* Description */}
-        <Animated.View entering={FadeInDown.delay(800).duration(600)}>
+        <View>
           <Text style={[styles.description, { color: colors.textSecondary }]}>
             A simple, beautiful way to know where your{'\n'}money went and who owes you.
           </Text>
-        </Animated.View>
+        </View>
       </View>
 
       {/* CTA */}
-      <Animated.View
-        entering={FadeInUp.delay(1000).duration(600)}
-        style={styles.bottom}
-      >
+      <View style={styles.bottom}>
         <Button
           title="Get Started"
           onPress={() => router.push('/onboarding/setup')}
           size="lg"
           fullWidth
         />
-      </Animated.View>
+      </View>
     </SafeAreaView>
   );
 }
