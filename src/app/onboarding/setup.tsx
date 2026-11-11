@@ -10,7 +10,6 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Check } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/ui/Button';
@@ -92,7 +91,7 @@ export default function SetupScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* Header */}
-          <Animated.View entering={FadeInDown.delay(100).duration(500)}>
+          <View>
             <Text style={[styles.title, { color: colors.textPrimary }]}>
               {existingName ? `Welcome, ${existingName}!` : 'Set up your first account'}
             </Text>
@@ -101,11 +100,11 @@ export default function SetupScreen() {
                 ? "Let's set up your first account to start tracking your money. You can add more accounts later."
                 : "Let's start tracking your money. You can add more accounts later."}
             </Text>
-          </Animated.View>
+          </View>
 
           {/* Name Input - only show if name was not provided during account creation */}
           {!existingName && (
-            <Animated.View entering={FadeInDown.delay(200).duration(500)}>
+            <View>
               <Input
                 label="Your Name"
                 placeholder="What should we call you?"
@@ -113,11 +112,11 @@ export default function SetupScreen() {
                 onChangeText={setName}
                 autoCapitalize="words"
               />
-            </Animated.View>
+            </View>
           )}
 
           {/* Account Name */}
-          <Animated.View entering={FadeInDown.delay(300).duration(500)}>
+          <View>
             <Input
               label="Account Name"
               placeholder="e.g., Cash, SBI Savings, Paytm"
@@ -125,10 +124,10 @@ export default function SetupScreen() {
               onChangeText={setAccountName}
               autoCapitalize="words"
             />
-          </Animated.View>
+          </View>
 
           {/* Account Type */}
-          <Animated.View entering={FadeInDown.delay(400).duration(500)}>
+          <View>
             <Text style={[styles.label, { color: colors.textSecondary }]}>
               Account Type
             </Text>
@@ -182,10 +181,10 @@ export default function SetupScreen() {
                 );
               })}
             </View>
-          </Animated.View>
+          </View>
 
           {/* Starting Balance */}
-          <Animated.View entering={FadeInDown.delay(500).duration(500)}>
+          <View>
             <Text style={[styles.label, { color: colors.textSecondary }]}>
               Starting Balance
             </Text>
@@ -204,14 +203,11 @@ export default function SetupScreen() {
                 autoFocus={false}
               />
             </View>
-          </Animated.View>
+          </View>
         </ScrollView>
 
         {/* CTA */}
-        <Animated.View
-          entering={FadeInDown.delay(600).duration(500)}
-          style={styles.bottom}
-        >
+        <View style={styles.bottom}>
           <Button
             title="Continue"
             onPress={handleContinue}
@@ -219,7 +215,7 @@ export default function SetupScreen() {
             fullWidth
             disabled={!accountName.trim()}
           />
-        </Animated.View>
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
