@@ -160,6 +160,8 @@ export default function ForgotPasswordScreen() {
           {/* General Error Banner */}
           {!!generalError && (
             <View
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
               style={[
                 styles.errorBanner,
                 { backgroundColor: colors.expenseLight, borderColor: colors.expense },
@@ -263,19 +265,22 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
+    alignItems: 'flex-start',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     borderRadius: borderRadius.md,
     borderWidth: 1,
     marginBottom: spacing.xl,
+    gap: spacing.sm,
   },
   errorBannerIcon: {
-    marginRight: spacing.sm,
+    marginTop: 2,
   },
   errorBannerText: {
     flex: 1,
     fontFamily: typography.fontFamily.medium,
     fontSize: typography.fontSize.caption,
+    lineHeight: 18,
   },
   form: {
     width: '100%',
