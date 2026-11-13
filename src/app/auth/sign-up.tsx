@@ -289,6 +289,8 @@ export default function SignUpScreen() {
                   onPress={() => setShowPassword(!showPassword)}
                   activeOpacity={0.7}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? (
                     <EyeOff size={20} color={colors.textTertiary} />
@@ -321,6 +323,10 @@ export default function SignUpScreen() {
                   onPress={() => setShowConfirmPassword(!showConfirmPassword)}
                   activeOpacity={0.7}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'
+                  }
                 >
                   {showConfirmPassword ? (
                     <EyeOff size={20} color={colors.textTertiary} />
@@ -348,7 +354,12 @@ export default function SignUpScreen() {
             <Text style={[styles.footerText, { color: colors.textSecondary }]}>
               Already have an account?{' '}
             </Text>
-            <TouchableOpacity onPress={() => router.push('/auth/sign-in')} activeOpacity={0.7}>
+            <TouchableOpacity
+              onPress={() => router.push('/auth/sign-in')}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Sign in to your account"
+            >
               <Text style={[styles.signInLink, { color: colors.accent }]}>Sign In</Text>
             </TouchableOpacity>
           </View>

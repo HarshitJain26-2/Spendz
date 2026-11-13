@@ -124,6 +124,8 @@ export default function ForgotPasswordScreen() {
         <TouchableOpacity
           onPress={() => router.back()}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
           style={[
             styles.backButton,
             { backgroundColor: colors.surface, borderColor: colors.border },

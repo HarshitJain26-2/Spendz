@@ -192,6 +192,8 @@ export default function SignInScreen() {
                   onPress={() => setShowPassword(!showPassword)}
                   activeOpacity={0.7}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? (
                     <EyeOff size={20} color={colors.textTertiary} />
@@ -207,6 +209,8 @@ export default function SignInScreen() {
               <TouchableOpacity
                 onPress={() => router.push('/auth/forgot-password')}
                 activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Forgot password"
               >
                 <Text style={[styles.forgotPasswordText, { color: colors.accent }]}>
                   Forgot password?
@@ -231,7 +235,12 @@ export default function SignInScreen() {
             <Text style={[styles.footerText, { color: colors.textSecondary }]}>
               Don't have an account?{' '}
             </Text>
-            <TouchableOpacity onPress={() => router.push('/auth/sign-up')} activeOpacity={0.7}>
+            <TouchableOpacity
+              onPress={() => router.push('/auth/sign-up')}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Create account"
+            >
               <Text style={[styles.signUpLink, { color: colors.accent }]}>Create account</Text>
             </TouchableOpacity>
           </View>
