@@ -60,12 +60,14 @@ export const Input: React.FC<InputProps> = ({
           {
             borderColor,
             backgroundColor: colors.surface,
+            borderWidth: isFocused ? 2 : 1.5,
           },
         ]}
       >
         {hasLeftIcon && <View style={styles.leftIcon}>{leftIcon}</View>}
         <TextInput
           placeholderTextColor={colors.textTertiary}
+          selectionColor={props.selectionColor || colors.accent}
           style={[
             styles.input,
             {
