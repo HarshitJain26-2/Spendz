@@ -60,7 +60,9 @@
       },
       "eas": {
         "projectId": "88e47163-a0d1-499e-ac4e-b01709f163df"
-      }
+      },
+      "supabaseUrl": "https://oejopcmlhrzxnzrrircz.supabase.co",
+      "supabaseAnonKey": "sb_publishable_ftFMDAHuYN3jdbKjIdssYQ_7V_nXgeS"
     },
     "owner": "harshitjain262"
   }

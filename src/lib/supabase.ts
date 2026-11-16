@@ -1,22 +1,38 @@
 import { createClient } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'dummy_anon_key';
+// Default Supabase project endpoints for Spendz
+const DEFAULT_SUPABASE_URL = 'https://oejopcmlhrzxnzrrircz.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_ftFMDAHuYN3jdbKjIdssYQ_7V_nXgeS';
+
+// Resolve credentials prioritizing environment variables, app.json extra, and project defaults
+const resolvedUrl =
+  process.env.EXPO_PUBLIC_SUPABASE_URL ||
+  Constants.expoConfig?.extra?.supabaseUrl ||
+  (Constants as any).manifest?.extra?.supabaseUrl ||
+  DEFAULT_SUPABASE_URL;
+
+const resolvedAnonKey =
+  process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
+  Constants.expoConfig?.extra?.supabaseAnonKey ||
+  (Constants as any).manifest?.extra?.supabaseAnonKey ||
+  DEFAULT_SUPABASE_ANON_KEY;
+
+export const supabaseUrl = resolvedUrl;
+export const supabaseAnonKey = resolvedAnonKey;
 
 /**
  * Checks if Supabase credentials have been properly configured by the developer.
  */
 export const isSupabaseConfigured = (): boolean => {
-  const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
-  const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
   return (
-    !!url &&
-    !!key &&
-    !url.includes('your-project') &&
-    !url.includes('placeholder') &&
-    !key.includes('dummy_anon_key')
+    !!supabaseUrl &&
+    !!supabaseAnonKey &&
+    !supabaseUrl.includes('placeholder') &&
+    !supabaseUrl.includes('your-project') &&
+    !supabaseAnonKey.includes('dummy_anon_key')
   );
 };
 
