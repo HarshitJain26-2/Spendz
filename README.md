@@ -9,7 +9,7 @@ Spendz is a modern personal finance and expense sharing mobile & web application
 - 📊 **Expense & Income Tracking**: Track transactions across multiple accounts (Cash, Bank, Wallet, Card).
 - 🤝 **Split Expenses & Friends**: Split group bills equally or with custom amounts, and track who owes who.
 - ⚡ **Multi-Account Balances**: Real-time balance updates across cash and digital accounts.
-- 🔐 **Supabase Cloud Backend & Auth**: Cloud persistence with email/password authentication and Row Level Security (RLS).
+- 🔐 **Supabase Cloud Backend & Auth**: Cloud persistence with email/password authentication, Row Level Security (RLS), and snappy instant-load screen transitions without delay overhead.
 - 🌓 **Dark & Light Modes**: Beautiful UI tailored for both light and dark preferences.
 - 📱 **Cross-Platform**: Runs seamlessly on Android, iOS, and Web.
 
