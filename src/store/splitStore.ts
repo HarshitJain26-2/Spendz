@@ -32,6 +32,7 @@ interface SplitState {
     participants?: SplitParticipant[]
   ) => void;
   settleSplitParticipant: (splitExpenseId: string, participantId: string) => void;
+  settleCustomAmount: (friendId: string, amountToSettle: number) => void;
   deleteSplitExpense: (splitExpenseId: string) => void;
   deleteSplitByTransactionId: (transactionId: string) => void;
   getSplitsByFriend: (friendId: string) => SplitExpense[];
@@ -170,6 +171,64 @@ export const useSplitStore = create<SplitState>((set, get) => ({
           : s
       ),
     }));
+  },
+
+  settleCustomAmount: (friendId, amountToSettle) => {
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+
+    let validTxIds: Set<string> | null = null;
+    try {
+      const { useTransactionStore } = require('./transactionStore');
+      const txs = useTransactionStore.getState().transactions;
+      if (Array.isArray(txs)) {
+        validTxIds = new Set(txs.map((t: any) => t.id));
+      }
+    } catch {
+      validTxIds = null;
+    }
+
+    const itemsOwedToMe: Array<{ splitId: string; participantId: string; amount: number }> = [];
+    const itemsIOwe: Array<{ splitId: string; participantId: string; amount: number }> = [];
+
+    for (const split of get().splitExpenses) {
+      if (validTxIds && !validTxIds.has(split.transactionId)) continue;
+      const paidByType = split.paidByType || 'me';
+
+      if (paidByType === 'me') {
+        const p = split.participants?.find((x) => x.friendId === friendId && !x.isPaid);
+        if (p) {
+          itemsOwedToMe.push({
+            splitId: split.id,
+            participantId: p.id,
+            amount: Number(p.amount) || 0,
+          });
+        }
+      } else if (paidByType === 'friend' && split.paidByFriendId === friendId) {
+        const myP = split.participants?.find((x) => x.friendId === null && !x.isPaid);
+        if (myP) {
+          itemsIOwe.push({
+            splitId: split.id,
+            participantId: myP.id,
+            amount: Number(myP.amount) || 0,
+          });
+        }
+      }
+    }
+
+    const totalOwedToMe = round2(itemsOwedToMe.reduce((s, i) => s + i.amount, 0));
+    const totalIOwe = round2(itemsIOwe.reduce((s, i) => s + i.amount, 0));
+    const netBalance = round2(totalOwedToMe - totalIOwe);
+    const absNet = Math.abs(netBalance);
+
+    // If opposing items cancel out completely (net === 0), settle all items directly
+    if (absNet === 0 && amountToSettle >= 0) {
+      for (const item of itemsOwedToMe) {
+        get().settleSplitParticipant(item.splitId, item.participantId);
+      }
+      for (const item of itemsIOwe) {
+        get().settleSplitParticipant(item.splitId, item.participantId);
+      }
+    }
   },
 
   deleteSplitExpense: (splitExpenseId) => {
