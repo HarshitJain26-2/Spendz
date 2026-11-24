@@ -221,12 +221,50 @@ export const useSplitStore = create<SplitState>((set, get) => ({
     const absNet = Math.abs(netBalance);
 
     // If opposing items cancel out completely (net === 0), settle all items directly
-    if (absNet === 0 && amountToSettle >= 0) {
+    if (absNet === 0) {
       for (const item of itemsOwedToMe) {
         get().settleSplitParticipant(item.splitId, item.participantId);
       }
       for (const item of itemsIOwe) {
         get().settleSplitParticipant(item.splitId, item.participantId);
+      }
+      return;
+    }
+
+    const settledNet = Math.min(round2(amountToSettle), absNet);
+    if (settledNet <= 0) return;
+
+    const isUserOwing = netBalance < 0;
+    const opposingItems = isUserOwing ? itemsOwedToMe : itemsIOwe;
+    const primaryItems = isUserOwing ? itemsIOwe : itemsOwedToMe;
+    const opposingTotal = isUserOwing ? totalOwedToMe : totalIOwe;
+
+    // 1. Settle all opposing items since they offset the net balance
+    for (const item of opposingItems) {
+      get().settleSplitParticipant(item.splitId, item.participantId);
+    }
+
+    // 2. Apply settledNet + opposingTotal across primary items in order
+    let remaining = round2(settledNet + opposingTotal);
+    for (const item of primaryItems) {
+      if (remaining <= 0.009) break;
+      const itemAmt = round2(item.amount);
+
+      if (remaining >= itemAmt - 0.009) {
+        get().settleSplitParticipant(item.splitId, item.participantId);
+        remaining = round2(remaining - itemAmt);
+      } else {
+        // Partial settlement on this participant record
+        const newAmount = round2(itemAmt - remaining);
+        const split = get().splitExpenses.find((s) => s.id === item.splitId);
+        if (split?.participants) {
+          const updatedParticipants = split.participants.map((p) =>
+            p.id === item.participantId ? { ...p, amount: newAmount } : p
+          );
+          get().updateSplitExpense(item.splitId, { status: 'partial' }, updatedParticipants);
+        }
+        remaining = 0;
+        break;
       }
     }
   },
