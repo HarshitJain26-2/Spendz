@@ -34,14 +34,20 @@ export default function SettleScreen() {
     [friends, friendId]
   );
   const splitExpenses = useSplitStore((s) => s.splitExpenses);
+  const transactions = useTransactionStore((s) => s.transactions);
+  const validTxIds = useMemo(
+    () => new Set(transactions.map((t) => t.id)),
+    [transactions]
+  );
   const splits = useMemo(
     () =>
       splitExpenses.filter(
         (split) =>
-          split.paidByFriendId === friendId ||
-          split.participants?.some((p) => p.friendId === friendId)
+          validTxIds.has(split.transactionId) &&
+          (split.paidByFriendId === friendId ||
+            split.participants?.some((p) => p.friendId === friendId))
       ),
-    [splitExpenses, friendId]
+    [splitExpenses, validTxIds, friendId]
   );
   const settleSplitParticipant = useSplitStore(
     (s) => s.settleSplitParticipant
