@@ -57,6 +57,8 @@ export default function SettleScreen() {
 
   const [accountId, setAccountId] = useState(accounts[0]?.id || '');
   const [applyAccountEffect, setApplyAccountEffect] = useState(true);
+  const [customAmount, setCustomAmount] = useState('');
+  const [hasEditedAmount, setHasEditedAmount] = useState(false);
 
   if (!friend) {
     return (
@@ -126,7 +128,46 @@ export default function SettleScreen() {
   const netBalance = totalOwedToMe - totalIOwe;
   const isUserOwing = netBalance < 0;
   const absNet = Math.abs(netBalance);
+  const roundedAbsNet = Math.round(absNet * 100) / 100;
   const totalUnsettledCount = itemsOwedToMe.length + itemsIOwe.length;
+
+  const displayAmountText = hasEditedAmount
+    ? customAmount
+    : roundedAbsNet > 0
+    ? String(roundedAbsNet)
+    : '';
+  const parsedAmount = Math.round((parseFloat(displayAmountText) || 0) * 100) / 100;
+  const isOverLimit = roundedAbsNet > 0 && parsedAmount > roundedAbsNet;
+  const isValidAmount =
+    roundedAbsNet === 0
+      ? totalUnsettledCount > 0
+      : parsedAmount > 0 && !isOverLimit;
+  const effectiveAmount = roundedAbsNet === 0 ? 0 : parsedAmount;
+  const remainingAfterSettle = Math.max(
+    0,
+    Math.round((roundedAbsNet - effectiveAmount) * 100) / 100
+  );
+
+  const amountError =
+    roundedAbsNet > 0 && isOverLimit
+      ? `Amount cannot exceed ${formatCurrency(roundedAbsNet)}`
+      : roundedAbsNet > 0 && hasEditedAmount && displayAmountText !== '' && parsedAmount <= 0
+      ? 'Enter an amount greater than ₹0'
+      : null;
+
+  const handleAmountChange = (text: string) => {
+    const cleaned = text.replace(/[^0-9.]/g, '');
+    const parts = cleaned.split('.');
+    if (parts.length > 2) return;
+    if (parts[1] && parts[1].length > 2) return;
+    setHasEditedAmount(true);
+    setCustomAmount(cleaned);
+  };
+
+  const handleResetFullAmount = () => {
+    setHasEditedAmount(false);
+    setCustomAmount(roundedAbsNet > 0 ? String(roundedAbsNet) : '');
+  };
 
   const handleSettle = () => {
     if (totalUnsettledCount === 0) {
