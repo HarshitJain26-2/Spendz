@@ -49,9 +49,7 @@ export default function SettleScreen() {
       ),
     [splitExpenses, validTxIds, friendId]
   );
-  const settleSplitParticipant = useSplitStore(
-    (s) => s.settleSplitParticipant
-  );
+  const settleCustomAmount = useSplitStore((s) => s.settleCustomAmount);
   const accounts = useAccountStore((s) => s.accounts);
   const addTransaction = useTransactionStore((s) => s.addTransaction);
 
@@ -175,24 +173,27 @@ export default function SettleScreen() {
       return;
     }
 
-    // Mark all participant records as settled
-    for (const item of itemsOwedToMe) {
-      settleSplitParticipant(item.splitId, item.participantId);
-    }
-    for (const item of itemsIOwe) {
-      settleSplitParticipant(item.splitId, item.participantId);
+    if (!isValidAmount) {
+      Alert.alert(
+        'Invalid Amount',
+        amountError || 'Please enter a valid settlement amount.'
+      );
+      return;
     }
 
+    // Settle full or partial custom amount across split records
+    settleCustomAmount(friend.id, effectiveAmount);
+
     // Handle account balance updates
-    if (applyAccountEffect && accountId && absNet > 0) {
+    if (applyAccountEffect && accountId && effectiveAmount > 0) {
       if (isUserOwing) {
         // User is paying friend back: directly deduct from account WITHOUT creating an expense transaction
-        useAccountStore.getState().updateBalance(accountId, -absNet);
+        useAccountStore.getState().updateBalance(accountId, -effectiveAmount);
       } else {
         // Friend is paying user: record incoming income transaction to reflect received funds
         addTransaction({
           type: 'income',
-          amount: absNet,
+          amount: effectiveAmount,
           accountId,
           categoryId: null,
           note: `Settlement from ${friend.name}`,
@@ -201,9 +202,12 @@ export default function SettleScreen() {
       }
     }
 
+    const isPartial = remainingAfterSettle > 0;
     Alert.alert(
-      'Settled!',
-      `Successfully settled ${formatCurrency(absNet)} with ${friend.name}.`,
+      isPartial ? 'Partial Settlement Recorded' : 'Settled!',
+      isPartial
+        ? `Settled ${formatCurrency(effectiveAmount)} with ${friend.name}. Remaining balance: ${formatCurrency(remainingAfterSettle)}.`
+        : `Successfully settled ${formatCurrency(effectiveAmount)} with ${friend.name}.`,
       [{ text: 'OK', onPress: () => router.back() }]
     );
   };
