@@ -2,9 +2,12 @@ import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
+  TextInput,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
   Alert,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -232,95 +235,164 @@ export default function SettleScreen() {
         <View style={{ width: 36 }} />
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.flex}
       >
-        {/* Hero Amount Card */}
-        <Card style={styles.amountCard} padding="xl">
-          <Text style={[styles.amountLabel, { color: colors.textSecondary }]}>
-            {isUserOwing
-              ? `You owe ${friend.name}`
-              : totalUnsettledCount > 0
-              ? `${friend.name} owes you`
-              : 'All settled up'}
-          </Text>
-          <Text
-            style={[
-              styles.amountValue,
-              { color: isUserOwing ? colors.expense : colors.income },
-            ]}
-          >
-            {formatCurrency(absNet)}
-          </Text>
-          <Text style={[styles.itemCount, { color: colors.textTertiary }]}>
-            {totalUnsettledCount} unsettled shared{' '}
-            {totalUnsettledCount === 1 ? 'expense' : 'expenses'}
-          </Text>
-        </Card>
-
-        {/* Account selector */}
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
-            {isUserOwing ? 'PAY FROM ACCOUNT' : 'DEPOSIT TO ACCOUNT'}
-          </Text>
-        </View>
-        <AccountPicker
-          accounts={accounts}
-          selectedId={accountId}
-          onSelect={(a) => setAccountId(a.id)}
-        />
-
-        {/* Option toggle */}
-        <TouchableOpacity
-          onPress={() => setApplyAccountEffect(!applyAccountEffect)}
-          style={[
-            styles.toggleRow,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-            },
-            shadows.sm,
-          ]}
-          activeOpacity={0.7}
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.scrollContent}
         >
-          <View style={styles.toggleTextWrap}>
-            <Text
-              style={[styles.toggleTitle, { color: colors.textPrimary }]}
-            >
-              {isUserOwing ? 'Deduct from Account Balance' : 'Add to Account Balance'}
+          {/* Hero Amount Card */}
+          <Card style={styles.amountCard} padding="xl">
+            <Text style={[styles.amountLabel, { color: colors.textSecondary }]}>
+              {isUserOwing
+                ? `You owe ${friend.name}`
+                : totalUnsettledCount > 0
+                ? `${friend.name} owes you`
+                : 'All settled up'}
             </Text>
             <Text
-              style={[styles.toggleDesc, { color: colors.textSecondary }]}
+              style={[
+                styles.amountValue,
+                { color: isUserOwing ? colors.expense : colors.income },
+              ]}
             >
-              {isUserOwing
-                ? `Deduct ${formatCurrency(absNet)} directly from your selected account`
-                : `Record an incoming transaction of ${formatCurrency(absNet)}`}
+              {formatCurrency(absNet)}
+            </Text>
+            <Text style={[styles.itemCount, { color: colors.textTertiary }]}>
+              {totalUnsettledCount} unsettled shared{' '}
+              {totalUnsettledCount === 1 ? 'expense' : 'expenses'}
+            </Text>
+          </Card>
+
+          {/* Custom Settlement Amount Input */}
+          {roundedAbsNet > 0 && (
+            <View style={styles.customAmountSection}>
+              <View style={styles.customAmountHeader}>
+                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                  AMOUNT TO SETTLE
+                </Text>
+                {parsedAmount !== roundedAbsNet && (
+                  <TouchableOpacity
+                    onPress={handleResetFullAmount}
+                    activeOpacity={0.7}
+                    style={[
+                      styles.fullAmountChip,
+                      { backgroundColor: colors.accentLight },
+                    ]}
+                  >
+                    <Text style={[styles.fullAmountChipText, { color: colors.accent }]}>
+                      Full: {formatCurrency(roundedAbsNet)}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+              <View
+                style={[
+                  styles.customAmountInputWrap,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: amountError ? colors.expense : colors.border,
+                  },
+                  shadows.sm,
+                ]}
+              >
+                <Text style={[styles.currencyPrefix, { color: colors.textTertiary }]}>
+                  ₹
+                </Text>
+                <TextInput
+                  value={displayAmountText}
+                  onChangeText={handleAmountChange}
+                  placeholder="0"
+                  placeholderTextColor={colors.textTertiary}
+                  keyboardType="decimal-pad"
+                  cursorColor={colors.accent}
+                  selectionColor={colors.accent}
+                  style={[styles.customAmountInput, { color: colors.textPrimary }]}
+                  maxLength={12}
+                  returnKeyType="done"
+                />
+              </View>
+              {amountError ? (
+                <Text style={[styles.amountHelperError, { color: colors.expense }]}>
+                  {amountError}
+                </Text>
+              ) : remainingAfterSettle > 0 && parsedAmount > 0 ? (
+                <Text style={[styles.amountHelperInfo, { color: colors.textSecondary }]}>
+                  Remaining balance after settlement: {formatCurrency(remainingAfterSettle)}
+                </Text>
+              ) : null}
+            </View>
+          )}
+
+          {/* Account selector */}
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+              {isUserOwing ? 'PAY FROM ACCOUNT' : 'DEPOSIT TO ACCOUNT'}
             </Text>
           </View>
-          <CheckCircle2
-            size={22}
-            color={applyAccountEffect ? colors.accent : colors.border}
+          <AccountPicker
+            accounts={accounts}
+            selectedId={accountId}
+            onSelect={(a) => setAccountId(a.id)}
           />
-        </TouchableOpacity>
-      </ScrollView>
 
-      {/* Settle CTA */}
-      <View style={[styles.bottom, { backgroundColor: colors.background }]}>
-        <Button
-          title={`Confirm Settlement (${formatCurrency(absNet)})`}
-          onPress={handleSettle}
-          size="lg"
-          fullWidth
-          disabled={totalUnsettledCount === 0}
-        />
-      </View>
+          {/* Option toggle */}
+          <TouchableOpacity
+            onPress={() => setApplyAccountEffect(!applyAccountEffect)}
+            style={[
+              styles.toggleRow,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+              shadows.sm,
+            ]}
+            activeOpacity={0.7}
+          >
+            <View style={styles.toggleTextWrap}>
+              <Text
+                style={[styles.toggleTitle, { color: colors.textPrimary }]}
+              >
+                {isUserOwing ? 'Deduct from Account Balance' : 'Add to Account Balance'}
+              </Text>
+              <Text
+                style={[styles.toggleDesc, { color: colors.textSecondary }]}
+              >
+                {isUserOwing
+                  ? `Deduct ${formatCurrency(effectiveAmount)} directly from your selected account`
+                  : `Record an incoming transaction of ${formatCurrency(effectiveAmount)}`}
+              </Text>
+            </View>
+            <CheckCircle2
+              size={22}
+              color={applyAccountEffect ? colors.accent : colors.border}
+            />
+          </TouchableOpacity>
+        </ScrollView>
+
+        {/* Settle CTA */}
+        <View style={[styles.bottom, { backgroundColor: colors.background }]}>
+          <Button
+            title={`Confirm Settlement (${formatCurrency(effectiveAmount)})`}
+            onPress={handleSettle}
+            size="lg"
+            fullWidth
+            disabled={totalUnsettledCount === 0 || !isValidAmount}
+          />
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
+  },
+  flex: {
     flex: 1,
   },
   header: {
@@ -361,6 +433,50 @@ const styles = StyleSheet.create({
   itemCount: {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.fontSize.small,
+  },
+  customAmountSection: {
+    gap: spacing.sm,
+  },
+  customAmountHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  fullAmountChip: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 4,
+    borderRadius: borderRadius.full,
+  },
+  fullAmountChipText: {
+    fontFamily: typography.fontFamily.semiBold,
+    fontSize: 11,
+  },
+  customAmountInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderRadius: borderRadius.xl,
+    paddingHorizontal: spacing.lg,
+    minHeight: 54,
+  },
+  currencyPrefix: {
+    fontFamily: typography.fontFamily.bold,
+    fontSize: 20,
+    marginRight: spacing.xs,
+  },
+  customAmountInput: {
+    flex: 1,
+    fontFamily: typography.fontFamily.bold,
+    fontSize: 22,
+    paddingVertical: spacing.sm,
+  },
+  amountHelperError: {
+    fontFamily: typography.fontFamily.medium,
+    fontSize: 12,
+  },
+  amountHelperInfo: {
+    fontFamily: typography.fontFamily.regular,
+    fontSize: 12,
   },
   sectionHeader: {
     marginBottom: -spacing.sm,
