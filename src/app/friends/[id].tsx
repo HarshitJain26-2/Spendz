@@ -1,10 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +15,9 @@ import {
   Edit2,
   HandCoins,
   ChevronRight,
+  CheckCircle2,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { useFriendStore } from '@/store/friendStore';
@@ -31,6 +36,7 @@ export default function FriendDetailScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const [showSettleOptions, setShowSettleOptions] = useState(false);
 
   const friends = useFriendStore((s) => s.friends);
   const friend = useMemo(
@@ -178,12 +184,7 @@ export default function FriendDetailScreen() {
               <Button
                 title="Settle Up"
                 icon={<HandCoins size={18} color="#000000" />}
-                onPress={() =>
-                  router.push({
-                    pathname: '/friends/settle' as any,
-                    params: { friendId: friend.id },
-                  })
-                }
+                onPress={() => setShowSettleOptions(true)}
                 size="lg"
                 fullWidth
               />
@@ -290,6 +291,116 @@ export default function FriendDetailScreen() {
           })
         )}
       </ScrollView>
+
+      {/* Settle Options Modal */}
+      <Modal
+        visible={showSettleOptions}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowSettleOptions(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setShowSettleOptions(false)}
+        >
+          <Pressable
+            style={[
+              styles.modalSheet,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                paddingBottom: Math.max(insets.bottom, spacing.xl),
+              },
+            ]}
+            onPress={() => {}}
+          >
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
+                Settle Up with {friend.name}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setShowSettleOptions(false)}
+                activeOpacity={0.7}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <X size={20} color={colors.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <TouchableOpacity
+              onPress={() => {
+                setShowSettleOptions(false);
+                router.push({
+                  pathname: '/friends/settle' as any,
+                  params: { friendId: friend.id, mode: 'full' },
+                });
+              }}
+              activeOpacity={0.75}
+              style={[
+                styles.optionCard,
+                {
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.optionIconWrap,
+                  { backgroundColor: colors.incomeLight },
+                ]}
+              >
+                <CheckCircle2 size={22} color={colors.income} />
+              </View>
+              <View style={styles.optionTextWrap}>
+                <Text style={[styles.optionTitle, { color: colors.textPrimary }]}>
+                  Settle
+                </Text>
+                <Text style={[styles.optionDesc, { color: colors.textSecondary }]}>
+                  Settle the full balance ({formatCurrency(Math.abs(balance))})
+                </Text>
+              </View>
+              <ChevronRight size={18} color={colors.textTertiary} />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={() => {
+                setShowSettleOptions(false);
+                router.push({
+                  pathname: '/friends/settle' as any,
+                  params: { friendId: friend.id, mode: 'custom' },
+                });
+              }}
+              activeOpacity={0.75}
+              style={[
+                styles.optionCard,
+                {
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.optionIconWrap,
+                  { backgroundColor: colors.accentLight },
+                ]}
+              >
+                <SlidersHorizontal size={22} color={colors.accent} />
+              </View>
+              <View style={styles.optionTextWrap}>
+                <Text style={[styles.optionTitle, { color: colors.textPrimary }]}>
+                  Custom Settle
+                </Text>
+                <Text style={[styles.optionDesc, { color: colors.textSecondary }]}>
+                  Enter a partial or custom amount to settle
+                </Text>
+              </View>
+              <ChevronRight size={18} color={colors.textTertiary} />
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -420,5 +531,55 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    borderTopLeftRadius: borderRadius['2xl'],
+    borderTopRightRadius: borderRadius['2xl'],
+    borderTopWidth: 1,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.xl,
+    gap: spacing.md,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  modalTitle: {
+    fontFamily: typography.fontFamily.bold,
+    fontSize: 18,
+  },
+  optionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: spacing.md,
+    borderRadius: borderRadius.xl,
+    borderWidth: 1,
+    gap: spacing.md,
+  },
+  optionIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  optionTextWrap: {
+    flex: 1,
+  },
+  optionTitle: {
+    fontFamily: typography.fontFamily.semiBold,
+    fontSize: 15,
+    marginBottom: 2,
+  },
+  optionDesc: {
+    fontFamily: typography.fontFamily.regular,
+    fontSize: 12,
   },
 });
