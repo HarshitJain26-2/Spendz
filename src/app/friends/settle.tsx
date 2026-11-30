@@ -27,7 +27,11 @@ import { typography } from '@/theme/typography';
 import { spacing, borderRadius, shadows } from '@/theme/spacing';
 
 export default function SettleScreen() {
-  const { friendId } = useLocalSearchParams<{ friendId: string }>();
+  const { friendId, mode } = useLocalSearchParams<{
+    friendId: string;
+    mode?: 'full' | 'custom';
+  }>();
+  const isCustomMode = mode === 'custom';
   const router = useRouter();
   const { colors } = useTheme();
 
@@ -230,7 +234,7 @@ export default function SettleScreen() {
           <ArrowLeft size={22} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={[styles.title, { color: colors.textPrimary }]}>
-          Settle Up
+          {isCustomMode ? 'Custom Settle' : 'Settle Up'}
         </Text>
         <View style={{ width: 36 }} />
       </View>
@@ -267,8 +271,8 @@ export default function SettleScreen() {
             </Text>
           </Card>
 
-          {/* Custom Settlement Amount Input */}
-          {roundedAbsNet > 0 && (
+          {/* Custom Settlement Amount Input (shown in custom mode) */}
+          {isCustomMode && roundedAbsNet > 0 && (
             <View style={styles.customAmountSection}>
               <View style={styles.customAmountHeader}>
                 <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
