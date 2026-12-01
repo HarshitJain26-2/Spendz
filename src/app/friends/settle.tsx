@@ -312,6 +312,7 @@ export default function SettleScreen() {
                   placeholder="0"
                   placeholderTextColor={colors.textTertiary}
                   keyboardType="decimal-pad"
+                  autoFocus={isCustomMode}
                   cursorColor={colors.accent}
                   selectionColor={colors.accent}
                   style={[styles.customAmountInput, { color: colors.textPrimary }]}
