@@ -336,6 +336,8 @@ export default function FriendDetailScreen() {
                 });
               }}
               activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Settle full balance of ${formatCurrency(Math.abs(balance))}`}
               style={[
                 styles.optionCard,
                 {
@@ -372,6 +374,8 @@ export default function FriendDetailScreen() {
                 });
               }}
               activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel="Custom settle with partial amount"
               style={[
                 styles.optionCard,
                 {

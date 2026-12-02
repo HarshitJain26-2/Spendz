@@ -318,6 +318,7 @@ export default function SettleScreen() {
                   style={[styles.customAmountInput, { color: colors.textPrimary }]}
                   maxLength={12}
                   returnKeyType="done"
+                  accessibilityLabel="Amount to settle"
                 />
               </View>
               {amountError ? (
