@@ -21,6 +21,7 @@ interface AppState {
   userProfile: UserProfile;
   setUserProfile: (profile: Partial<UserProfile>) => void;
   resetUserProfile: () => void;
+  resetForSignOut: () => void;
 
   // Load from DB
   loadSettings: () => void;
@@ -53,6 +54,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       console.warn('Failed to save hasOnboarded:', e);
     }
     set({ hasOnboarded: value });
+  },
+
+  resetForSignOut: () => {
+    set({
+      hasOnboarded: false,
+      userProfile: { ...DEFAULT_PROFILE },
+    });
   },
 
   themeMode: 'light',

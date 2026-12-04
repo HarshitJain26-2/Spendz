@@ -36,10 +36,13 @@ export const isSupabaseConfigured = (): boolean => {
   );
 };
 
+const SECURE_STORE_CHUNK_SIZE = 1800;
+const CHUNK_PREFIX = '__spendz_chunked__:';
+
 /**
  * Supported storage adapter for Supabase Auth persistence across platforms:
  * - Web: window.localStorage
- * - Native (Android / iOS): expo-secure-store (with fail-safe fallback)
+ * - Native (Android / iOS): expo-secure-store with transparent >2KB chunking
  */
 const CustomStorageAdapter = {
   getItem: async (key: string): Promise<string | null> => {
@@ -50,7 +53,20 @@ const CustomStorageAdapter = {
         }
         return null;
       }
-      return await SecureStore.getItemAsync(key);
+      const raw = await SecureStore.getItemAsync(key);
+      if (!raw) return null;
+      if (raw.startsWith(CHUNK_PREFIX)) {
+        const count = parseInt(raw.slice(CHUNK_PREFIX.length), 10);
+        if (!Number.isFinite(count) || count <= 0) return null;
+        const chunks: string[] = [];
+        for (let i = 0; i < count; i++) {
+          const part = await SecureStore.getItemAsync(`${key}__chunk_${i}`);
+          if (part === null) return null;
+          chunks.push(part);
+        }
+        return chunks.join('');
+      }
+      return raw;
     } catch (e) {
       console.warn('[Spendz Auth Storage] Error reading key:', key, e);
       return null;
@@ -64,7 +80,27 @@ const CustomStorageAdapter = {
         }
         return;
       }
-      await SecureStore.setItemAsync(key, value);
+      // Clean up any previous chunks first
+      const prev = await SecureStore.getItemAsync(key);
+      if (prev && prev.startsWith(CHUNK_PREFIX)) {
+        const prevCount = parseInt(prev.slice(CHUNK_PREFIX.length), 10);
+        if (Number.isFinite(prevCount) && prevCount > 0) {
+          for (let i = 0; i < prevCount; i++) {
+            await SecureStore.deleteItemAsync(`${key}__chunk_${i}`).catch(() => {});
+          }
+        }
+      }
+
+      if (value.length <= SECURE_STORE_CHUNK_SIZE) {
+        await SecureStore.setItemAsync(key, value);
+      } else {
+        const count = Math.ceil(value.length / SECURE_STORE_CHUNK_SIZE);
+        for (let i = 0; i < count; i++) {
+          const slice = value.slice(i * SECURE_STORE_CHUNK_SIZE, (i + 1) * SECURE_STORE_CHUNK_SIZE);
+          await SecureStore.setItemAsync(`${key}__chunk_${i}`, slice);
+        }
+        await SecureStore.setItemAsync(key, `${CHUNK_PREFIX}${count}`);
+      }
     } catch (e) {
       console.warn('[Spendz Auth Storage] Error setting key:', key, e);
     }
@@ -76,6 +112,15 @@ const CustomStorageAdapter = {
           window.localStorage.removeItem(key);
         }
         return;
+      }
+      const prev = await SecureStore.getItemAsync(key);
+      if (prev && prev.startsWith(CHUNK_PREFIX)) {
+        const prevCount = parseInt(prev.slice(CHUNK_PREFIX.length), 10);
+        if (Number.isFinite(prevCount) && prevCount > 0) {
+          for (let i = 0; i < prevCount; i++) {
+            await SecureStore.deleteItemAsync(`${key}__chunk_${i}`).catch(() => {});
+          }
+        }
       }
       await SecureStore.deleteItemAsync(key);
     } catch (e) {

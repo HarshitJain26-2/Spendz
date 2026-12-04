@@ -14,6 +14,7 @@ interface SplitState {
   isLoading: boolean;
 
   loadSplitExpenses: () => void;
+  reset: () => void;
   addSplitExpense: (data: {
     transactionId: string;
     totalAmount: number;
@@ -53,6 +54,8 @@ export const useSplitStore = create<SplitState>((set, get) => ({
       console.error('Failed to load split expenses:', e);
     }
   },
+
+  reset: () => set({ splitExpenses: [], isLoading: false }),
 
   addSplitExpense: (data) => {
     const now = getTodayISO();

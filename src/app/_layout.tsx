@@ -12,13 +12,8 @@ import {
 import * as SplashScreen from 'expo-splash-screen';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { initializeDatabase, seedDefaultCategories } from '@/database';
+import { initializeDatabase } from '@/database';
 import { useAppStore } from '@/store/appStore';
-import { useAccountStore } from '@/store/accountStore';
-import { useCategoryStore } from '@/store/categoryStore';
-import { useTransactionStore } from '@/store/transactionStore';
-import { useFriendStore } from '@/store/friendStore';
-import { useSplitStore } from '@/store/splitStore';
 import { useGroupStore } from '@/store/groupStore';
 import { useAuthStore } from '@/store/authStore';
 import { useTheme } from '@/hooks/useTheme';
@@ -40,6 +35,7 @@ function NavigationProtection() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isInitialized = useAuthStore((s) => s.isInitialized);
   const isAuthLoading = useAuthStore((s) => s.isLoading);
+  const intendedDestination = useAuthStore((s) => s.intendedDestination);
   const setIntendedDestination = useAuthStore((s) => s.setIntendedDestination);
 
   useEffect(() => {
@@ -60,12 +56,18 @@ function NavigationProtection() {
         }
         router.replace('/auth/sign-in');
       } else if (isAuthenticated && inAuthGroup) {
-        router.replace('/');
+        if (intendedDestination) {
+          const dest = intendedDestination;
+          setIntendedDestination(null);
+          router.replace(dest as any);
+        } else {
+          router.replace('/');
+        }
       }
     }, 0);
 
     return () => clearTimeout(timer);
-  }, [isAuthenticated, isInitialized, isAuthLoading, segments, router, setIntendedDestination]);
+  }, [isAuthenticated, isInitialized, isAuthLoading, segments, router, intendedDestination, setIntendedDestination]);
 
   return null;
 }
@@ -92,31 +94,18 @@ export default function RootLayout() {
     setInitStatus('initializing');
     setInitError(null);
     try {
-      // 1. Initialize database & safe migrations (SQLite on Android, localStorage on Web)
+      // 1. Initialize database & safe versioned migrations (SQLite on Android, localStorage on Web)
       await initializeDatabase();
 
-      // 2. Idempotently seed any missing default categories (never duplicate)
-      seedDefaultCategories();
-
-      // 3. Load persisted app settings & profile (including legacy data fallback)
-      useAppStore.getState().loadSettings();
-
-      // 4. Load local data stores
-      useAccountStore.getState().loadAccounts();
-      useCategoryStore.getState().loadCategories();
-      useTransactionStore.getState().loadTransactions();
-      useFriendStore.getState().loadFriends();
-      useSplitStore.getState().loadSplitExpenses();
-
-      // 5. Initialize auth session (retrieves persistent session)
+      // 2. Initialize auth session & hydrate account-scoped stores for the active user
       await useAuthStore.getState().initAuth();
 
-      // 6. Load cloud groups if authenticated
+      // 3. Load cloud groups if authenticated
       if (useAuthStore.getState().isAuthenticated) {
         useGroupStore.getState().loadGroups();
       }
 
-      // 7. Complete hydration
+      // 4. Complete hydration
       setIsHydrated(true);
       setIsDbReady(true);
       setInitStatus('ready');

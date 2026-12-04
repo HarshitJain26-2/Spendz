@@ -13,6 +13,7 @@ interface FriendState {
   isLoading: boolean;
 
   loadFriends: () => void;
+  reset: () => void;
   addFriend: (data: { name: string; phone?: string }) => Friend;
   updateFriend: (id: string, data: Partial<Friend>) => void;
   deleteFriend: (id: string) => void;
@@ -31,6 +32,8 @@ export const useFriendStore = create<FriendState>((set, get) => ({
       console.error('Failed to load friends:', e);
     }
   },
+
+  reset: () => set({ friends: [], isLoading: false }),
 
   addFriend: (data) => {
     const now = getTodayISO();

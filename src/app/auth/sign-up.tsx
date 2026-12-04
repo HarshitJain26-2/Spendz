@@ -17,16 +17,14 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { typography } from '@/theme/typography';
 import { spacing, borderRadius } from '@/theme/spacing';
-import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { formatAuthError } from '@/utils/authErrors';
-import { useAppStore } from '@/store/appStore';
 import { useAuthStore } from '@/store/authStore';
 import { useGroupStore } from '@/store/groupStore';
 
 export default function SignUpScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const setUserProfile = useAppStore((s) => s.setUserProfile);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -108,15 +106,10 @@ export default function SignUpScreen() {
       const trimmedName = fullName.trim();
       const trimmedEmail = email.trim();
 
-      const { data, error } = await supabase.auth.signUp({
+      const { user, session, error } = await useAuthStore.getState().signUp({
         email: trimmedEmail,
         password,
-        options: {
-          data: {
-            full_name: trimmedName,
-            name: trimmedName,
-          },
-        },
+        fullName: trimmedName,
       });
 
       if (error) {
@@ -126,20 +119,7 @@ export default function SignUpScreen() {
       }
 
       // Check if session was returned directly or email confirmation is required
-      if (data.session && data.user) {
-        // Authenticated immediately
-        useAuthStore.setState({
-          session: data.session,
-          user: data.user,
-          isAuthenticated: true,
-          isLoading: false,
-        });
-        setUserProfile({
-          id: data.user.id,
-          fullName: trimmedName,
-          name: trimmedName,
-          email: trimmedEmail,
-        });
+      if (session && user) {
         useGroupStore.getState().loadGroups();
         const dest = useAuthStore.getState().intendedDestination;
         if (dest) {
@@ -148,7 +128,7 @@ export default function SignUpScreen() {
         } else {
           router.replace('/');
         }
-      } else if (data.user) {
+      } else if (user) {
         // Provider requires email confirmation
         setEmailConfirmationRequired(true);
       }

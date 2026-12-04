@@ -8,6 +8,7 @@ interface CategoryState {
   isLoading: boolean;
 
   loadCategories: () => void;
+  reset: () => void;
   addCategory: (data: {
     name: string;
     icon: string;
@@ -34,6 +35,8 @@ export const useCategoryStore = create<CategoryState>((set, get) => ({
       console.error('Failed to load categories:', e);
     }
   },
+
+  reset: () => set({ categories: [], isLoading: false }),
 
   addCategory: (data) => {
     const now = getTodayISO();

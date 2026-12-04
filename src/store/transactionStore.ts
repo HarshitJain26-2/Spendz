@@ -11,6 +11,7 @@ interface TransactionState {
   isLoading: boolean;
 
   loadTransactions: () => void;
+  reset: () => void;
   addTransaction: (data: {
     type: TransactionType;
     amount: number;
@@ -45,6 +46,8 @@ const sortTransactions = (list: Transaction[]): Transaction[] => {
 export const useTransactionStore = create<TransactionState>((set, get) => ({
   transactions: [],
   isLoading: false,
+
+  reset: () => set({ transactions: [], isLoading: false }),
 
   loadTransactions: () => {
     try {

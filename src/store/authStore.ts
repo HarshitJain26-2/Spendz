@@ -1,7 +1,13 @@
 import { create } from 'zustand';
 import type { Session, User } from '@supabase/supabase-js';
-import { supabase, isSupabaseConfigured, clearPersistedAuthStorage } from '@/lib/supabase';
+import { supabase, clearPersistedAuthStorage } from '@/lib/supabase';
+import { repository } from '@/database';
 import { useAppStore } from './appStore';
+import { useAccountStore } from './accountStore';
+import { useCategoryStore } from './categoryStore';
+import { useTransactionStore } from './transactionStore';
+import { useFriendStore } from './friendStore';
+import { useSplitStore } from './splitStore';
 
 interface AuthState {
   // Auth state
@@ -11,11 +17,17 @@ interface AuthState {
   isInitialized: boolean;
   isAuthenticated: boolean;
   intendedDestination: string | null;
+  authEpoch: number;
 
   // Actions
   setIntendedDestination: (path: string | null) => void;
   initAuth: () => Promise<void>;
   signInWithPassword: (credentials: { email: string; password: string }) => Promise<{
+    user: User | null;
+    session: Session | null;
+    error: Error | null;
+  }>;
+  signUp: (credentials: { email: string; password: string; fullName: string }) => Promise<{
     user: User | null;
     session: Session | null;
     error: Error | null;
@@ -55,6 +67,31 @@ const syncProfileForUser = (user: User) => {
   });
 };
 
+const hydrateStoresForUser = (user: User) => {
+  repository.setActiveOwnerId(user.id);
+  repository.claimLegacyLocalDataForUser(user.id);
+  repository.seedDefaultCategories();
+
+  useAppStore.getState().loadSettings();
+  useAccountStore.getState().loadAccounts();
+  useCategoryStore.getState().loadCategories();
+  useTransactionStore.getState().loadTransactions();
+  useFriendStore.getState().loadFriends();
+  useSplitStore.getState().loadSplitExpenses();
+
+  syncProfileForUser(user);
+};
+
+const clearStoresOnSignOut = () => {
+  repository.setActiveOwnerId(null);
+  useAppStore.getState().resetForSignOut();
+  useAccountStore.getState().reset();
+  useCategoryStore.getState().reset();
+  useTransactionStore.getState().reset();
+  useFriendStore.getState().reset();
+  useSplitStore.getState().reset();
+};
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   session: null,
   user: null,
@@ -62,15 +99,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isInitialized: false,
   isAuthenticated: false,
   intendedDestination: null,
+  authEpoch: 0,
 
   setIntendedDestination: (path) => set({ intendedDestination: path }),
 
   initAuth: async () => {
+    const startEpoch = get().authEpoch;
     try {
       set({ isLoading: true });
 
       // 1. Fetch current persisted session
       const { data, error } = await supabase.auth.getSession();
+      if (get().authEpoch !== startEpoch) return;
+
       if (error) {
         console.warn('[Spendz Auth] Error retrieving session:', error.message);
       }
@@ -82,7 +123,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         if (__DEV__) {
           console.log('[Spendz Auth] Restored persisted session for user ID:', user.id);
         }
-        syncProfileForUser(user);
+        hydrateStoresForUser(user);
         set({
           session,
           user,
@@ -94,6 +135,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         if (__DEV__) {
           console.log('[Spendz Auth] No persisted session found; confirmed signed-out state.');
         }
+        clearStoresOnSignOut();
         set({
           session: null,
           user: null,
@@ -111,17 +153,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           }
 
           if (event === 'SIGNED_OUT' || !newSession?.user) {
-            set({
+            clearStoresOnSignOut();
+            set((state) => ({
               session: null,
               user: null,
               isAuthenticated: false,
               isLoading: false,
-            });
+              authEpoch: state.authEpoch + 1,
+            }));
             return;
           }
 
           const newUser = newSession.user;
-          syncProfileForUser(newUser);
+          const prevUserId = get().user?.id;
+          if (prevUserId !== newUser.id || repository.getActiveOwnerId() !== newUser.id) {
+            hydrateStoresForUser(newUser);
+          } else {
+            syncProfileForUser(newUser);
+          }
 
           set({
             session: newSession,
@@ -134,6 +183,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
     } catch (e: any) {
       console.warn('[Spendz Auth] Init failed gracefully:', e);
+      clearStoresOnSignOut();
       set({
         session: null,
         user: null,
@@ -145,9 +195,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signInWithPassword: async ({ email, password }) => {
+    const attemptEpoch = get().authEpoch + 1;
+    set({ authEpoch: attemptEpoch, isLoading: true });
     try {
-      set({ isLoading: true });
-
       const trimmedEmail = email.trim();
       if (__DEV__) {
         console.log('[Spendz Auth] Executing signInWithPassword for:', trimmedEmail);
@@ -157,6 +207,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         email: trimmedEmail,
         password,
       });
+
+      if (get().authEpoch !== attemptEpoch) {
+        return { user: null, session: null, error: new Error('Sign-in superseded by a newer auth request.') };
+      }
 
       if (error) {
         if (__DEV__) {
@@ -187,22 +241,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         console.log('[Spendz Auth] Successfully authenticated user ID:', user.id);
       }
 
-      // Invalidate and clear previous profile data if switching accounts
-      const prevUser = get().user;
-      if (prevUser && prevUser.id !== user.id) {
-        useAppStore.getState().resetUserProfile();
-      }
+      // Hydrate account-scoped stores for the newly authenticated user
+      hydrateStoresForUser(user);
 
-      // Update auth store state synchronously
       set({
         session,
         user,
         isAuthenticated: true,
         isLoading: false,
       });
-
-      // Update user profile state for the newly authenticated account
-      syncProfileForUser(user);
 
       return { user, session, error: null };
     } catch (e: any) {
@@ -212,17 +259,72 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  signOut: async () => {
+  signUp: async ({ email, password, fullName }) => {
+    const attemptEpoch = get().authEpoch + 1;
+    set({ authEpoch: attemptEpoch, isLoading: true });
     try {
-      set({ isLoading: true });
+      const trimmedName = fullName.trim();
+      const trimmedEmail = email.trim();
 
+      const { data, error } = await supabase.auth.signUp({
+        email: trimmedEmail,
+        password,
+        options: {
+          data: {
+            full_name: trimmedName,
+            name: trimmedName,
+          },
+        },
+      });
+
+      if (get().authEpoch !== attemptEpoch) {
+        return { user: null, session: null, error: new Error('Sign-up superseded by a newer auth request.') };
+      }
+
+      if (error) {
+        set({ isLoading: false });
+        return { user: null, session: null, error: error as Error };
+      }
+
+      const session = data?.session ?? null;
+      const user = data?.user ?? null;
+
+      if (session && user) {
+        hydrateStoresForUser(user);
+        useAppStore.getState().setUserProfile({
+          id: user.id,
+          email: user.email || trimmedEmail,
+          name: trimmedName,
+          fullName: trimmedName,
+        });
+        set({
+          session,
+          user,
+          isAuthenticated: true,
+          isLoading: false,
+        });
+      } else {
+        set({ isLoading: false });
+      }
+
+      return { user, session, error: null };
+    } catch (e: any) {
+      set({ isLoading: false });
+      return { user: null, session: null, error: e as Error };
+    }
+  },
+
+  signOut: async () => {
+    const nextEpoch = get().authEpoch + 1;
+    set({ authEpoch: nextEpoch, isLoading: true });
+    try {
       const currentUserId = get().user?.id;
       if (__DEV__) {
         console.log('[Spendz Auth] Signing out user ID:', currentUserId ?? 'unknown');
       }
 
-      // 1. Clear profile state in memory and database settings
-      useAppStore.getState().resetUserProfile();
+      // 1. Clear in-memory stores & switch repository to signed-out scope (preserves user's SQLite rows)
+      clearStoresOnSignOut();
 
       // 3. Perform Supabase sign out
       let signOutError: Error | null = null;

@@ -9,6 +9,7 @@ interface AccountState {
   isLoading: boolean;
 
   loadAccounts: () => void;
+  reset: () => void;
   addAccount: (data: {
     name: string;
     type: AccountType;
@@ -39,6 +40,8 @@ export const useAccountStore = create<AccountState>((set, get) => ({
       console.error('Failed to load accounts:', e);
     }
   },
+
+  reset: () => set({ accounts: [], isLoading: false }),
 
   addAccount: (data) => {
     const now = getTodayISO();
