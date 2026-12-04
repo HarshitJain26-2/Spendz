@@ -16,6 +16,10 @@ import type {
 
 export interface DatabaseRepository {
   init(): Promise<void>;
+  setActiveOwnerId(ownerId: string | null): void;
+  getActiveOwnerId(): string;
+  claimLegacyLocalDataForUser(userId: string): void;
+  clearOwnerData(ownerId: string): void;
   seedDefaultCategories(): void;
 
   // Accounts

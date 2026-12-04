@@ -3,6 +3,7 @@ import { sqliteTable, text, real, integer } from 'drizzle-orm/sqlite-core';
 // ─── Accounts ─────────────────────────────────────────────────────────
 export const accounts = sqliteTable('accounts', {
   id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull().default('local'),
   name: text('name').notNull(),
   type: text('type').notNull(), // 'cash' | 'bank' | 'wallet' | 'card' | 'custom'
   balance: real('balance').notNull().default(0),
@@ -16,6 +17,7 @@ export const accounts = sqliteTable('accounts', {
 // ─── Categories ───────────────────────────────────────────────────────
 export const categories = sqliteTable('categories', {
   id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull().default('local'),
   name: text('name').notNull(),
   icon: text('icon').notNull(),
   color: text('color').notNull(),
@@ -27,6 +29,7 @@ export const categories = sqliteTable('categories', {
 // ─── Transactions ─────────────────────────────────────────────────────
 export const transactions = sqliteTable('transactions', {
   id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull().default('local'),
   type: text('type').notNull(), // 'expense' | 'income' | 'transfer'
   amount: real('amount').notNull(),
   categoryId: text('category_id').references(() => categories.id),
@@ -41,6 +44,7 @@ export const transactions = sqliteTable('transactions', {
 // ─── Friends ──────────────────────────────────────────────────────────
 export const friends = sqliteTable('friends', {
   id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull().default('local'),
   name: text('name').notNull(),
   phone: text('phone'),
   avatarColor: text('avatar_color').notNull(),
@@ -50,6 +54,7 @@ export const friends = sqliteTable('friends', {
 // ─── Split Expenses ───────────────────────────────────────────────────
 export const splitExpenses = sqliteTable('split_expenses', {
   id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull().default('local'),
   transactionId: text('transaction_id').notNull().references(() => transactions.id),
   totalAmount: real('total_amount').notNull(),
   splitMethod: text('split_method').notNull(), // 'equal' | 'custom'
@@ -62,6 +67,7 @@ export const splitExpenses = sqliteTable('split_expenses', {
 // ─── Split Participants ───────────────────────────────────────────────
 export const splitParticipants = sqliteTable('split_participants', {
   id: text('id').primaryKey(),
+  ownerId: text('owner_id').notNull().default('local'),
   splitExpenseId: text('split_expense_id').notNull().references(() => splitExpenses.id),
   friendId: text('friend_id').references(() => friends.id), // null = "you"
   name: text('name').notNull(),
@@ -115,6 +121,8 @@ export const groupExpenses = sqliteTable('group_expenses', {
   description: text('description').notNull(),
   amount: real('amount').notNull(),
   paidByFriendId: text('paid_by_friend_id').references(() => friends.id), // null = "You" (Me)
+  paidByMemberId: text('paid_by_member_id'),
+  paidByUserId: text('paid_by_user_id'),
   date: text('date').notNull(),
   splitMethod: text('split_method').notNull().default('equal'), // 'equal' | 'custom'
   createdAt: text('created_at').notNull(),
@@ -126,6 +134,8 @@ export const groupExpenseParticipants = sqliteTable('group_expense_participants'
   id: text('id').primaryKey(),
   groupExpenseId: text('group_expense_id').notNull().references(() => groupExpenses.id),
   friendId: text('friend_id').references(() => friends.id), // null = "You" (Me)
+  memberId: text('member_id'),
+  userId: text('user_id'),
   shareAmount: real('share_amount').notNull(),
 });
 
@@ -134,7 +144,11 @@ export const groupSettlements = sqliteTable('group_settlements', {
   id: text('id').primaryKey(),
   groupId: text('group_id').notNull().references(() => groups.id),
   fromFriendId: text('from_friend_id').references(() => friends.id), // null = "You" (Me)
+  fromMemberId: text('from_member_id'),
+  fromUserId: text('from_user_id'),
   toFriendId: text('to_friend_id').references(() => friends.id), // null = "You" (Me)
+  toMemberId: text('to_member_id'),
+  toUserId: text('to_user_id'),
   amount: real('amount').notNull(),
   date: text('date').notNull(),
   createdAt: text('created_at').notNull(),

@@ -33,6 +33,30 @@ const STORAGE_KEYS = {
   GROUP_SETTLEMENTS: 'spendz_web_group_settlements',
 };
 
+let activeOwnerId = 'local';
+
+const ownerStorageKey = (baseKey: string, ownerId = activeOwnerId): string => {
+  if (ownerId === 'local') return baseKey;
+  return `${baseKey}_${ownerId}`;
+};
+
+const scopedSettingKey = (key: string, ownerId = activeOwnerId): string => {
+  if (key === 'themeMode' || key === 'legacy_owner_claimed') {
+    return key;
+  }
+  return `owner:${ownerId}:${key}`;
+};
+
+function getOwnerStorage<T>(baseKey: string, fallback: T): T {
+  if (activeOwnerId === '__signed_out__') return fallback;
+  return getStorage<T>(ownerStorageKey(baseKey), fallback);
+}
+
+function setOwnerStorage<T>(baseKey: string, value: T): void {
+  if (activeOwnerId === '__signed_out__') return;
+  setStorage<T>(ownerStorageKey(baseKey), value);
+}
+
 
 function getStorage<T>(key: string, fallback: T): T {
   try {
@@ -58,26 +82,110 @@ function setStorage<T>(key: string, value: T): void {
 }
 
 export const repository: DatabaseRepository = {
+  setActiveOwnerId(ownerId: string | null) {
+    activeOwnerId = ownerId && ownerId.trim() ? ownerId.trim() : '__signed_out__';
+  },
+
+  getActiveOwnerId(): string {
+    return activeOwnerId;
+  },
+
+  claimLegacyLocalDataForUser(userId: string) {
+    if (!userId || userId === 'local' || userId === '__signed_out__') return;
+    if (this.getSetting('legacy_owner_claimed') === 'true') return;
+
+    const existingForUser = getStorage<Account[]>(
+      ownerStorageKey(STORAGE_KEYS.ACCOUNTS, userId),
+      []
+    );
+    if (existingForUser.length === 0) {
+      const personalKeys = [
+        STORAGE_KEYS.ACCOUNTS,
+        STORAGE_KEYS.CATEGORIES,
+        STORAGE_KEYS.TRANSACTIONS,
+        STORAGE_KEYS.FRIENDS,
+        STORAGE_KEYS.SPLITS,
+        STORAGE_KEYS.PARTICIPANTS,
+      ];
+      for (const baseKey of personalKeys) {
+        const legacyData = getStorage<any[]>(baseKey, []);
+        if (legacyData.length > 0) {
+          setStorage(ownerStorageKey(baseKey, userId), legacyData);
+          setStorage(baseKey, []);
+        }
+      }
+
+      const settings = getStorage<Record<string, string>>(STORAGE_KEYS.SETTINGS, {});
+      const legacyOnboarded =
+        settings[scopedSettingKey('hasOnboarded', 'local')] ?? settings['hasOnboarded'];
+      if (legacyOnboarded !== undefined && settings[scopedSettingKey('hasOnboarded', userId)] === undefined) {
+        settings[scopedSettingKey('hasOnboarded', userId)] = legacyOnboarded;
+      }
+      const legacyCurrency =
+        settings[scopedSettingKey('currency', 'local')] ?? settings['currency'];
+      if (legacyCurrency !== undefined && settings[scopedSettingKey('currency', userId)] === undefined) {
+        settings[scopedSettingKey('currency', userId)] = legacyCurrency;
+      }
+      setStorage(STORAGE_KEYS.SETTINGS, settings);
+    }
+
+    this.setSetting('legacy_owner_claimed', 'true');
+  },
+
+  clearOwnerData(ownerId: string) {
+    if (!ownerId || ownerId === '__signed_out__') return;
+    const personalKeys = [
+      STORAGE_KEYS.ACCOUNTS,
+      STORAGE_KEYS.CATEGORIES,
+      STORAGE_KEYS.TRANSACTIONS,
+      STORAGE_KEYS.FRIENDS,
+      STORAGE_KEYS.SPLITS,
+      STORAGE_KEYS.PARTICIPANTS,
+    ];
+    for (const baseKey of personalKeys) {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(ownerStorageKey(baseKey, ownerId));
+      }
+    }
+    const settings = getStorage<Record<string, string>>(STORAGE_KEYS.SETTINGS, {});
+    const ownerKeys = [
+      'hasOnboarded',
+      'userName',
+      'profileEmail',
+      'profilePhone',
+      'profileAvatar',
+      'profileId',
+      'profileCreatedAt',
+      'profileUpdatedAt',
+      'currency',
+    ];
+    for (const k of ownerKeys) {
+      delete settings[scopedSettingKey(k, ownerId)];
+    }
+    setStorage(STORAGE_KEYS.SETTINGS, settings);
+  },
+
   async init() {
     // Check and seed default categories if needed
     this.seedDefaultCategories();
 
     // Safe cleanup of any orphaned split records whose transaction_id no longer exists
-    const transactions = getStorage<Transaction[]>(STORAGE_KEYS.TRANSACTIONS, []);
+    const transactions = getOwnerStorage<Transaction[]>(STORAGE_KEYS.TRANSACTIONS, []);
     const validTxIds = new Set(transactions.map((t) => t.id));
-    const splits = getStorage<Omit<SplitExpense, 'participants'>[]>(STORAGE_KEYS.SPLITS, []);
+    const splits = getOwnerStorage<Omit<SplitExpense, 'participants'>[]>(STORAGE_KEYS.SPLITS, []);
     const validSplits = splits.filter((s) => validTxIds.has(s.transactionId));
     if (validSplits.length !== splits.length) {
-      setStorage(STORAGE_KEYS.SPLITS, validSplits);
+      setOwnerStorage(STORAGE_KEYS.SPLITS, validSplits);
       const validSplitIds = new Set(validSplits.map((s) => s.id));
-      const participants = getStorage<SplitParticipant[]>(STORAGE_KEYS.PARTICIPANTS, []);
+      const participants = getOwnerStorage<SplitParticipant[]>(STORAGE_KEYS.PARTICIPANTS, []);
       const validParticipants = participants.filter((p) => validSplitIds.has(p.splitExpenseId));
-      setStorage(STORAGE_KEYS.PARTICIPANTS, validParticipants);
+      setOwnerStorage(STORAGE_KEYS.PARTICIPANTS, validParticipants);
     }
   },
 
   seedDefaultCategories() {
-    const existing = getStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
+    if (activeOwnerId === '__signed_out__') return;
+    const existing = getOwnerStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
     const existingKeys = new Set(
       existing.map((c) => `${c.name.trim().toLowerCase()}_${c.type.toLowerCase()}`)
     );
@@ -104,59 +212,59 @@ export const repository: DatabaseRepository = {
     }
 
     if (updated || existing.length === 0) {
-      setStorage(STORAGE_KEYS.CATEGORIES, result);
+      setOwnerStorage(STORAGE_KEYS.CATEGORIES, result);
     }
   },
 
   // ─── Accounts ────────────────────────────────────────────────────────
   getAccounts(): Account[] {
-    return getStorage<Account[]>(STORAGE_KEYS.ACCOUNTS, []);
+    return getOwnerStorage<Account[]>(STORAGE_KEYS.ACCOUNTS, []);
   },
 
   addAccount(account: Account) {
-    const accounts = getStorage<Account[]>(STORAGE_KEYS.ACCOUNTS, []);
+    const accounts = getOwnerStorage<Account[]>(STORAGE_KEYS.ACCOUNTS, []);
     accounts.push(account);
-    setStorage(STORAGE_KEYS.ACCOUNTS, accounts);
+    setOwnerStorage(STORAGE_KEYS.ACCOUNTS, accounts);
   },
 
   updateAccount(id: string, data: Partial<Account>) {
-    const accounts = getStorage<Account[]>(STORAGE_KEYS.ACCOUNTS, []);
+    const accounts = getOwnerStorage<Account[]>(STORAGE_KEYS.ACCOUNTS, []);
     const updated = accounts.map((a) => (a.id === id ? { ...a, ...data } : a));
-    setStorage(STORAGE_KEYS.ACCOUNTS, updated);
+    setOwnerStorage(STORAGE_KEYS.ACCOUNTS, updated);
   },
 
   deleteAccount(id: string) {
-    const accounts = getStorage<Account[]>(STORAGE_KEYS.ACCOUNTS, []);
+    const accounts = getOwnerStorage<Account[]>(STORAGE_KEYS.ACCOUNTS, []);
     const filtered = accounts.filter((a) => a.id !== id);
-    setStorage(STORAGE_KEYS.ACCOUNTS, filtered);
+    setOwnerStorage(STORAGE_KEYS.ACCOUNTS, filtered);
   },
 
   // ─── Categories ──────────────────────────────────────────────────────
   getCategories(): Category[] {
-    return getStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
+    return getOwnerStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
   },
 
   addCategory(category: Category) {
-    const categories = getStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
+    const categories = getOwnerStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
     categories.push(category);
-    setStorage(STORAGE_KEYS.CATEGORIES, categories);
+    setOwnerStorage(STORAGE_KEYS.CATEGORIES, categories);
   },
 
   updateCategory(id: string, data: Partial<Category>) {
-    const categories = getStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
+    const categories = getOwnerStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
     const updated = categories.map((c) => (c.id === id ? { ...c, ...data } : c));
-    setStorage(STORAGE_KEYS.CATEGORIES, updated);
+    setOwnerStorage(STORAGE_KEYS.CATEGORIES, updated);
   },
 
   deleteCategory(id: string) {
-    const categories = getStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
+    const categories = getOwnerStorage<Category[]>(STORAGE_KEYS.CATEGORIES, []);
     const filtered = categories.filter((c) => c.id !== id);
-    setStorage(STORAGE_KEYS.CATEGORIES, filtered);
+    setOwnerStorage(STORAGE_KEYS.CATEGORIES, filtered);
   },
 
   // ─── Transactions ────────────────────────────────────────────────────
   getTransactions(): Transaction[] {
-    const transactions = getStorage<Transaction[]>(
+    const transactions = getOwnerStorage<Transaction[]>(
       STORAGE_KEYS.TRANSACTIONS,
       []
     );
@@ -167,77 +275,77 @@ export const repository: DatabaseRepository = {
   },
 
   addTransaction(transaction: Transaction) {
-    const transactions = getStorage<Transaction[]>(
+    const transactions = getOwnerStorage<Transaction[]>(
       STORAGE_KEYS.TRANSACTIONS,
       []
     );
     transactions.unshift(transaction);
-    setStorage(STORAGE_KEYS.TRANSACTIONS, transactions);
+    setOwnerStorage(STORAGE_KEYS.TRANSACTIONS, transactions);
   },
 
   updateTransaction(id: string, data: Partial<Transaction>) {
-    const transactions = getStorage<Transaction[]>(
+    const transactions = getOwnerStorage<Transaction[]>(
       STORAGE_KEYS.TRANSACTIONS,
       []
     );
     const updated = transactions.map((t) =>
       t.id === id ? { ...t, ...data } : t
     );
-    setStorage(STORAGE_KEYS.TRANSACTIONS, updated);
+    setOwnerStorage(STORAGE_KEYS.TRANSACTIONS, updated);
   },
 
   deleteTransaction(id: string) {
     // Cascade-delete linked split expenses & participants
     this.deleteSplitByTransactionId(id);
-    const transactions = getStorage<Transaction[]>(
+    const transactions = getOwnerStorage<Transaction[]>(
       STORAGE_KEYS.TRANSACTIONS,
       []
     );
     const filtered = transactions.filter((t) => t.id !== id);
-    setStorage(STORAGE_KEYS.TRANSACTIONS, filtered);
+    setOwnerStorage(STORAGE_KEYS.TRANSACTIONS, filtered);
   },
 
   // ─── Friends ─────────────────────────────────────────────────────────
   getFriends(): Friend[] {
-    return getStorage<Friend[]>(STORAGE_KEYS.FRIENDS, []);
+    return getOwnerStorage<Friend[]>(STORAGE_KEYS.FRIENDS, []);
   },
 
   addFriend(friend: Friend) {
-    const friends = getStorage<Friend[]>(STORAGE_KEYS.FRIENDS, []);
+    const friends = getOwnerStorage<Friend[]>(STORAGE_KEYS.FRIENDS, []);
     friends.push(friend);
-    setStorage(STORAGE_KEYS.FRIENDS, friends);
+    setOwnerStorage(STORAGE_KEYS.FRIENDS, friends);
   },
 
   updateFriend(id: string, data: Partial<Friend>) {
-    const friends = getStorage<Friend[]>(STORAGE_KEYS.FRIENDS, []);
+    const friends = getOwnerStorage<Friend[]>(STORAGE_KEYS.FRIENDS, []);
     const updated = friends.map((f) => (f.id === id ? { ...f, ...data } : f));
-    setStorage(STORAGE_KEYS.FRIENDS, updated);
+    setOwnerStorage(STORAGE_KEYS.FRIENDS, updated);
 
     if (data.name) {
-      const participants = getStorage<SplitParticipant[]>(
+      const participants = getOwnerStorage<SplitParticipant[]>(
         STORAGE_KEYS.PARTICIPANTS,
         []
       );
       const updatedParticipants = participants.map((p) =>
         p.friendId === id ? { ...p, name: data.name! } : p
       );
-      setStorage(STORAGE_KEYS.PARTICIPANTS, updatedParticipants);
+      setOwnerStorage(STORAGE_KEYS.PARTICIPANTS, updatedParticipants);
     }
   },
 
   deleteFriend(id: string) {
-    const friends = getStorage<Friend[]>(STORAGE_KEYS.FRIENDS, []);
+    const friends = getOwnerStorage<Friend[]>(STORAGE_KEYS.FRIENDS, []);
     const filtered = friends.filter((f) => f.id !== id);
-    setStorage(STORAGE_KEYS.FRIENDS, filtered);
+    setOwnerStorage(STORAGE_KEYS.FRIENDS, filtered);
   },
 
   // ─── Split Expenses ──────────────────────────────────────────────────
   getSplitExpenses(): SplitExpense[] {
-    const splits = getStorage<Omit<SplitExpense, 'participants'>[]>(
+    const splits = getOwnerStorage<Omit<SplitExpense, 'participants'>[]>(
       STORAGE_KEYS.SPLITS,
       []
     );
-    const participants = getStorage<SplitParticipant[]>(
+    const participants = getOwnerStorage<SplitParticipant[]>(
       STORAGE_KEYS.PARTICIPANTS,
       []
     );
@@ -254,19 +362,19 @@ export const repository: DatabaseRepository = {
     split: Omit<SplitExpense, 'participants'>,
     participants: SplitParticipant[]
   ) {
-    const splits = getStorage<Omit<SplitExpense, 'participants'>[]>(
+    const splits = getOwnerStorage<Omit<SplitExpense, 'participants'>[]>(
       STORAGE_KEYS.SPLITS,
       []
     );
     splits.push(split);
-    setStorage(STORAGE_KEYS.SPLITS, splits);
+    setOwnerStorage(STORAGE_KEYS.SPLITS, splits);
 
-    const allParticipants = getStorage<SplitParticipant[]>(
+    const allParticipants = getOwnerStorage<SplitParticipant[]>(
       STORAGE_KEYS.PARTICIPANTS,
       []
     );
     allParticipants.push(...participants);
-    setStorage(STORAGE_KEYS.PARTICIPANTS, allParticipants);
+    setOwnerStorage(STORAGE_KEYS.PARTICIPANTS, allParticipants);
   },
 
   updateSplitExpense(
@@ -274,23 +382,23 @@ export const repository: DatabaseRepository = {
     data: Partial<Omit<SplitExpense, 'participants'>>,
     participants?: SplitParticipant[]
   ) {
-    const splits = getStorage<Omit<SplitExpense, 'participants'>[]>(
+    const splits = getOwnerStorage<Omit<SplitExpense, 'participants'>[]>(
       STORAGE_KEYS.SPLITS,
       []
     );
     const updatedSplits = splits.map((s) =>
       s.id === id ? { ...s, ...data } : s
     );
-    setStorage(STORAGE_KEYS.SPLITS, updatedSplits);
+    setOwnerStorage(STORAGE_KEYS.SPLITS, updatedSplits);
 
     if (participants) {
-      const allParticipants = getStorage<SplitParticipant[]>(
+      const allParticipants = getOwnerStorage<SplitParticipant[]>(
         STORAGE_KEYS.PARTICIPANTS,
         []
       );
       const filtered = allParticipants.filter((p) => p.splitExpenseId !== id);
       filtered.push(...participants);
-      setStorage(STORAGE_KEYS.PARTICIPANTS, filtered);
+      setOwnerStorage(STORAGE_KEYS.PARTICIPANTS, filtered);
     }
   },
 
@@ -301,46 +409,46 @@ export const repository: DatabaseRepository = {
     newStatus: SplitStatus
   ) {
     // Update participant
-    const participants = getStorage<SplitParticipant[]>(
+    const participants = getOwnerStorage<SplitParticipant[]>(
       STORAGE_KEYS.PARTICIPANTS,
       []
     );
     const updatedParticipants = participants.map((p) =>
       p.id === participantId ? { ...p, isPaid: true, settledAt } : p
     );
-    setStorage(STORAGE_KEYS.PARTICIPANTS, updatedParticipants);
+    setOwnerStorage(STORAGE_KEYS.PARTICIPANTS, updatedParticipants);
 
     // Update split status
-    const splits = getStorage<Omit<SplitExpense, 'participants'>[]>(
+    const splits = getOwnerStorage<Omit<SplitExpense, 'participants'>[]>(
       STORAGE_KEYS.SPLITS,
       []
     );
     const updatedSplits = splits.map((s) =>
       s.id === splitExpenseId ? { ...s, status: newStatus } : s
     );
-    setStorage(STORAGE_KEYS.SPLITS, updatedSplits);
+    setOwnerStorage(STORAGE_KEYS.SPLITS, updatedSplits);
   },
 
   deleteSplitExpense(id: string) {
-    const splits = getStorage<Omit<SplitExpense, 'participants'>[]>(
+    const splits = getOwnerStorage<Omit<SplitExpense, 'participants'>[]>(
       STORAGE_KEYS.SPLITS,
       []
     );
     const filteredSplits = splits.filter((s) => s.id !== id);
-    setStorage(STORAGE_KEYS.SPLITS, filteredSplits);
+    setOwnerStorage(STORAGE_KEYS.SPLITS, filteredSplits);
 
-    const participants = getStorage<SplitParticipant[]>(
+    const participants = getOwnerStorage<SplitParticipant[]>(
       STORAGE_KEYS.PARTICIPANTS,
       []
     );
     const filteredParticipants = participants.filter(
       (p) => p.splitExpenseId !== id
     );
-    setStorage(STORAGE_KEYS.PARTICIPANTS, filteredParticipants);
+    setOwnerStorage(STORAGE_KEYS.PARTICIPANTS, filteredParticipants);
   },
 
   deleteSplitByTransactionId(transactionId: string) {
-    const splits = getStorage<Omit<SplitExpense, 'participants'>[]>(
+    const splits = getOwnerStorage<Omit<SplitExpense, 'participants'>[]>(
       STORAGE_KEYS.SPLITS,
       []
     );
@@ -769,7 +877,11 @@ export const repository: DatabaseRepository = {
 
   upsertGroupMember(member: GroupMember) {
     const members = getStorage<GroupMember[]>(STORAGE_KEYS.GROUP_MEMBERS, []);
-    const index = members.findIndex((m) => m.id === member.id);
+    const index = members.findIndex(
+      (m) =>
+        m.id === member.id ||
+        (member.userId && m.groupId === member.groupId && m.userId === member.userId)
+    );
     if (index >= 0) {
       members[index] = { ...members[index], ...member };
     } else {
@@ -808,12 +920,16 @@ export const repository: DatabaseRepository = {
   // ─── Settings ────────────────────────────────────────────────────────
   getSetting(key: string): string | null {
     const settings = getStorage<Record<string, string>>(STORAGE_KEYS.SETTINGS, {});
-    return settings[key] !== undefined ? settings[key] : null;
+    const resolvedKey = scopedSettingKey(key);
+    return settings[resolvedKey] !== undefined ? settings[resolvedKey] : null;
   },
 
   setSetting(key: string, value: string): void {
+    if (activeOwnerId === '__signed_out__' && key !== 'themeMode' && key !== 'legacy_owner_claimed') {
+      return;
+    }
     const settings = getStorage<Record<string, string>>(STORAGE_KEYS.SETTINGS, {});
-    settings[key] = value;
+    settings[scopedSettingKey(key)] = value;
     setStorage(STORAGE_KEYS.SETTINGS, settings);
   },
 
@@ -895,13 +1011,18 @@ export const repository: DatabaseRepository = {
 
   clearUserProfileSettings() {
     const settings = getStorage<Record<string, string>>(STORAGE_KEYS.SETTINGS, {});
-    delete settings['userName'];
-    delete settings['profileEmail'];
-    delete settings['profilePhone'];
-    delete settings['profileAvatar'];
-    delete settings['profileId'];
-    delete settings['profileCreatedAt'];
-    delete settings['profileUpdatedAt'];
+    const keys = [
+      'userName',
+      'profileEmail',
+      'profilePhone',
+      'profileAvatar',
+      'profileId',
+      'profileCreatedAt',
+      'profileUpdatedAt',
+    ];
+    for (const key of keys) {
+      delete settings[scopedSettingKey(key)];
+    }
     setStorage(STORAGE_KEYS.SETTINGS, settings);
   },
 };

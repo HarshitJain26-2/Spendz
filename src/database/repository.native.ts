@@ -29,22 +29,180 @@ const DB_NAME = 'spendz.db';
 
 let sqliteDb: SQLite.SQLiteDatabase | null = null;
 let dbInstance: ReturnType<typeof drizzle> | null = null;
+let activeOwnerId = 'local';
+
+const scopedSettingKey = (key: string, ownerId = activeOwnerId): string => {
+  // themeMode stays global to the device unless overridden; profile & onboarding are account-scoped
+  if (key === 'themeMode' || key === 'legacy_owner_claimed') {
+    return key;
+  }
+  return `owner:${ownerId}:${key}`;
+};
+
+const safeAddColumn = (db: SQLite.SQLiteDatabase, table: string, columnDef: string) => {
+  try {
+    db.execSync(`ALTER TABLE ${table} ADD COLUMN ${columnDef};`);
+  } catch {
+    // Column already exists
+  }
+};
 
 const getDb = () => {
   if (!dbInstance) {
     sqliteDb = SQLite.openDatabaseSync(DB_NAME);
+    sqliteDb.execSync('PRAGMA foreign_keys = ON;');
     dbInstance = drizzle(sqliteDb, { schema });
   }
   return dbInstance;
 };
 
 export const repository: DatabaseRepository = {
+  setActiveOwnerId(ownerId: string | null) {
+    activeOwnerId = ownerId && ownerId.trim() ? ownerId.trim() : '__signed_out__';
+  },
+
+  getActiveOwnerId(): string {
+    return activeOwnerId;
+  },
+
+  claimLegacyLocalDataForUser(userId: string) {
+    if (!userId || userId === 'local' || userId === '__signed_out__') return;
+    const db = getDb();
+    const claimed = this.getSetting('legacy_owner_claimed');
+    if (claimed === 'true') return;
+
+    const existingForUser = db
+      .select({ id: schema.accounts.id })
+      .from(schema.accounts)
+      .where(eq(schema.accounts.ownerId, userId))
+      .all();
+
+    if (existingForUser.length === 0) {
+      db.update(schema.accounts)
+        .set({ ownerId: userId })
+        .where(eq(schema.accounts.ownerId, 'local'))
+        .run();
+      db.update(schema.categories)
+        .set({ ownerId: userId })
+        .where(eq(schema.categories.ownerId, 'local'))
+        .run();
+      db.update(schema.transactions)
+        .set({ ownerId: userId })
+        .where(eq(schema.transactions.ownerId, 'local'))
+        .run();
+      db.update(schema.friends)
+        .set({ ownerId: userId })
+        .where(eq(schema.friends.ownerId, 'local'))
+        .run();
+      db.update(schema.splitExpenses)
+        .set({ ownerId: userId })
+        .where(eq(schema.splitExpenses.ownerId, 'local'))
+        .run();
+      db.update(schema.splitParticipants)
+        .set({ ownerId: userId })
+        .where(eq(schema.splitParticipants.ownerId, 'local'))
+        .run();
+
+      // Migrate legacy global or 'local'-scoped hasOnboarded & currency if present
+      const localOnboardedKey = scopedSettingKey('hasOnboarded', 'local');
+      const legacyOnboarded = db
+        .select()
+        .from(schema.appSettings)
+        .where(eq(schema.appSettings.key, localOnboardedKey))
+        .all();
+      const globalOnboarded =
+        legacyOnboarded.length > 0
+          ? legacyOnboarded
+          : db.select().from(schema.appSettings).where(eq(schema.appSettings.key, 'hasOnboarded')).all();
+      if (globalOnboarded.length > 0) {
+        const key = scopedSettingKey('hasOnboarded', userId);
+        const existingScoped = db
+          .select()
+          .from(schema.appSettings)
+          .where(eq(schema.appSettings.key, key))
+          .all();
+        if (existingScoped.length === 0) {
+          db.insert(schema.appSettings)
+            .values({ key, value: globalOnboarded[0].value })
+            .run();
+        }
+      }
+      const localCurrencyKey = scopedSettingKey('currency', 'local');
+      const legacyCurrency = db
+        .select()
+        .from(schema.appSettings)
+        .where(eq(schema.appSettings.key, localCurrencyKey))
+        .all();
+      const globalCurrency =
+        legacyCurrency.length > 0
+          ? legacyCurrency
+          : db.select().from(schema.appSettings).where(eq(schema.appSettings.key, 'currency')).all();
+      if (globalCurrency.length > 0) {
+        const key = scopedSettingKey('currency', userId);
+        const existingScoped = db
+          .select()
+          .from(schema.appSettings)
+          .where(eq(schema.appSettings.key, key))
+          .all();
+        if (existingScoped.length === 0) {
+          db.insert(schema.appSettings)
+            .values({ key, value: globalCurrency[0].value })
+            .run();
+        }
+      }
+    }
+
+    this.setSetting('legacy_owner_claimed', 'true');
+  },
+
+  clearOwnerData(ownerId: string) {
+    if (!ownerId || ownerId === '__signed_out__') return;
+    const db = getDb();
+    db.delete(schema.splitParticipants)
+      .where(eq(schema.splitParticipants.ownerId, ownerId))
+      .run();
+    db.delete(schema.splitExpenses)
+      .where(eq(schema.splitExpenses.ownerId, ownerId))
+      .run();
+    db.delete(schema.transactions)
+      .where(eq(schema.transactions.ownerId, ownerId))
+      .run();
+    db.delete(schema.accounts)
+      .where(eq(schema.accounts.ownerId, ownerId))
+      .run();
+    db.delete(schema.friends)
+      .where(eq(schema.friends.ownerId, ownerId))
+      .run();
+    db.delete(schema.categories)
+      .where(eq(schema.categories.ownerId, ownerId))
+      .run();
+
+    const ownerKeys = [
+      'hasOnboarded',
+      'userName',
+      'profileEmail',
+      'profilePhone',
+      'profileAvatar',
+      'profileId',
+      'profileCreatedAt',
+      'profileUpdatedAt',
+      'currency',
+    ];
+    for (const k of ownerKeys) {
+      db.delete(schema.appSettings)
+        .where(eq(schema.appSettings.key, scopedSettingKey(k, ownerId)))
+        .run();
+    }
+  },
   async init() {
     const db = getDb();
     if (sqliteDb) {
       sqliteDb.execSync(`
+        PRAGMA foreign_keys = ON;
+
         CREATE TABLE IF NOT EXISTS accounts (
           id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL DEFAULT 'local',
           name TEXT NOT NULL,
           type TEXT NOT NULL,
           balance REAL NOT NULL DEFAULT 0,
@@ -57,6 +215,7 @@ export const repository: DatabaseRepository = {
 
         CREATE TABLE IF NOT EXISTS categories (
           id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL DEFAULT 'local',
           name TEXT NOT NULL,
           icon TEXT NOT NULL,
           color TEXT NOT NULL,
@@ -67,6 +226,7 @@ export const repository: DatabaseRepository = {
 
         CREATE TABLE IF NOT EXISTS transactions (
           id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL DEFAULT 'local',
           type TEXT NOT NULL,
           amount REAL NOT NULL,
           category_id TEXT REFERENCES categories(id),
@@ -80,6 +240,7 @@ export const repository: DatabaseRepository = {
 
         CREATE TABLE IF NOT EXISTS friends (
           id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL DEFAULT 'local',
           name TEXT NOT NULL,
           phone TEXT,
           avatar_color TEXT NOT NULL,
@@ -88,6 +249,7 @@ export const repository: DatabaseRepository = {
 
         CREATE TABLE IF NOT EXISTS split_expenses (
           id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL DEFAULT 'local',
           transaction_id TEXT NOT NULL REFERENCES transactions(id),
           total_amount REAL NOT NULL,
           split_method TEXT NOT NULL,
@@ -99,6 +261,7 @@ export const repository: DatabaseRepository = {
 
         CREATE TABLE IF NOT EXISTS split_participants (
           id TEXT PRIMARY KEY,
+          owner_id TEXT NOT NULL DEFAULT 'local',
           split_expense_id TEXT NOT NULL REFERENCES split_expenses(id),
           friend_id TEXT REFERENCES friends(id),
           name TEXT NOT NULL,
@@ -142,6 +305,8 @@ export const repository: DatabaseRepository = {
           description TEXT NOT NULL,
           amount REAL NOT NULL,
           paid_by_friend_id TEXT REFERENCES friends(id),
+          paid_by_member_id TEXT,
+          paid_by_user_id TEXT,
           date TEXT NOT NULL,
           split_method TEXT NOT NULL DEFAULT 'equal',
           created_at TEXT NOT NULL,
@@ -152,6 +317,8 @@ export const repository: DatabaseRepository = {
           id TEXT PRIMARY KEY,
           group_expense_id TEXT NOT NULL REFERENCES group_expenses(id),
           friend_id TEXT REFERENCES friends(id),
+          member_id TEXT,
+          user_id TEXT,
           share_amount REAL NOT NULL
         );
 
@@ -159,7 +326,11 @@ export const repository: DatabaseRepository = {
           id TEXT PRIMARY KEY,
           group_id TEXT NOT NULL REFERENCES groups(id),
           from_friend_id TEXT REFERENCES friends(id),
+          from_member_id TEXT,
+          from_user_id TEXT,
           to_friend_id TEXT REFERENCES friends(id),
+          to_member_id TEXT,
+          to_user_id TEXT,
           amount REAL NOT NULL,
           date TEXT NOT NULL,
           created_at TEXT NOT NULL
@@ -171,29 +342,53 @@ export const repository: DatabaseRepository = {
         );
       `);
 
+      // Versioned, non-destructive SQLite schema migrations
+      const versionRow = sqliteDb.getFirstSync<{ user_version: number }>('PRAGMA user_version;');
+      const currentVersion = versionRow?.user_version ?? 0;
 
-      // Safe non-destructive column migrations for existing SQLite databases
-      try {
-        sqliteDb.execSync(`ALTER TABLE split_expenses ADD COLUMN paid_by_type TEXT NOT NULL DEFAULT 'me';`);
-      } catch (_) {}
-      try {
-        sqliteDb.execSync(`ALTER TABLE split_expenses ADD COLUMN paid_by_friend_id TEXT;`);
-      } catch (_) {}
-      try {
-        sqliteDb.execSync(`ALTER TABLE group_members ADD COLUMN user_id TEXT;`);
-      } catch (_) {}
-      try {
-        sqliteDb.execSync(`ALTER TABLE group_members ADD COLUMN name TEXT;`);
-      } catch (_) {}
-      try {
-        sqliteDb.execSync(`ALTER TABLE group_members ADD COLUMN avatar_url TEXT;`);
-      } catch (_) {}
-      try {
-        sqliteDb.execSync(`ALTER TABLE group_members ADD COLUMN role TEXT DEFAULT 'member';`);
-      } catch (_) {}
-      try {
-        sqliteDb.execSync(`CREATE UNIQUE INDEX IF NOT EXISTS idx_group_members_group_user ON group_members(group_id, user_id) WHERE user_id IS NOT NULL;`);
-      } catch (_) {}
+      if (currentVersion < 1) {
+        safeAddColumn(sqliteDb, 'split_expenses', "paid_by_type TEXT NOT NULL DEFAULT 'me'");
+        safeAddColumn(sqliteDb, 'split_expenses', 'paid_by_friend_id TEXT');
+        safeAddColumn(sqliteDb, 'group_members', 'user_id TEXT');
+        safeAddColumn(sqliteDb, 'group_members', 'name TEXT');
+        safeAddColumn(sqliteDb, 'group_members', 'avatar_url TEXT');
+        safeAddColumn(sqliteDb, 'group_members', "role TEXT DEFAULT 'member'");
+        sqliteDb.execSync(`
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_group_members_group_user
+          ON group_members(group_id, user_id) WHERE user_id IS NOT NULL;
+          PRAGMA user_version = 1;
+        `);
+      }
+
+      if (currentVersion < 2) {
+        // P0-1: Add account ownership to personal tables
+        safeAddColumn(sqliteDb, 'accounts', "owner_id TEXT NOT NULL DEFAULT 'local'");
+        safeAddColumn(sqliteDb, 'categories', "owner_id TEXT NOT NULL DEFAULT 'local'");
+        safeAddColumn(sqliteDb, 'transactions', "owner_id TEXT NOT NULL DEFAULT 'local'");
+        safeAddColumn(sqliteDb, 'friends', "owner_id TEXT NOT NULL DEFAULT 'local'");
+        safeAddColumn(sqliteDb, 'split_expenses', "owner_id TEXT NOT NULL DEFAULT 'local'");
+        safeAddColumn(sqliteDb, 'split_participants', "owner_id TEXT NOT NULL DEFAULT 'local'");
+
+        // P0-2: Add missing user/member identity columns to group expense & settlement tables
+        safeAddColumn(sqliteDb, 'group_expenses', 'paid_by_member_id TEXT');
+        safeAddColumn(sqliteDb, 'group_expenses', 'paid_by_user_id TEXT');
+        safeAddColumn(sqliteDb, 'group_expense_participants', 'member_id TEXT');
+        safeAddColumn(sqliteDb, 'group_expense_participants', 'user_id TEXT');
+        safeAddColumn(sqliteDb, 'group_settlements', 'from_member_id TEXT');
+        safeAddColumn(sqliteDb, 'group_settlements', 'from_user_id TEXT');
+        safeAddColumn(sqliteDb, 'group_settlements', 'to_member_id TEXT');
+        safeAddColumn(sqliteDb, 'group_settlements', 'to_user_id TEXT');
+
+        sqliteDb.execSync(`
+          CREATE INDEX IF NOT EXISTS idx_accounts_owner ON accounts(owner_id);
+          CREATE INDEX IF NOT EXISTS idx_categories_owner ON categories(owner_id);
+          CREATE INDEX IF NOT EXISTS idx_transactions_owner ON transactions(owner_id);
+          CREATE INDEX IF NOT EXISTS idx_friends_owner ON friends(owner_id);
+          CREATE INDEX IF NOT EXISTS idx_split_expenses_owner ON split_expenses(owner_id);
+          CREATE INDEX IF NOT EXISTS idx_split_participants_owner ON split_participants(owner_id);
+          PRAGMA user_version = 2;
+        `);
+      }
 
       // Safe cleanup of any orphaned split records whose transaction_id no longer exists
       try {
@@ -208,8 +403,13 @@ export const repository: DatabaseRepository = {
   },
 
   seedDefaultCategories() {
+    if (activeOwnerId === '__signed_out__') return;
     const db = getDb();
-    const existing = db.select().from(schema.categories).all();
+    const existing = db
+      .select()
+      .from(schema.categories)
+      .where(eq(schema.categories.ownerId, activeOwnerId))
+      .all();
     const existingKeys = new Set(
       existing.map((c) => `${c.name.trim().toLowerCase()}_${c.type.toLowerCase()}`)
     );
@@ -221,6 +421,7 @@ export const repository: DatabaseRepository = {
         db.insert(schema.categories)
           .values({
             id: generateId(),
+            ownerId: activeOwnerId,
             name: cat.name,
             icon: cat.icon,
             color: cat.color,
@@ -236,8 +437,13 @@ export const repository: DatabaseRepository = {
 
   // ─── Accounts ────────────────────────────────────────────────────────
   getAccounts(): Account[] {
+    if (activeOwnerId === '__signed_out__') return [];
     const db = getDb();
-    const results = db.select().from(schema.accounts).all();
+    const results = db
+      .select()
+      .from(schema.accounts)
+      .where(eq(schema.accounts.ownerId, activeOwnerId))
+      .all();
     return results.map((r) => ({
       id: r.id,
       name: r.name,
@@ -252,27 +458,35 @@ export const repository: DatabaseRepository = {
   },
 
   addAccount(account: Account) {
+    if (activeOwnerId === '__signed_out__') return;
     const db = getDb();
-    db.insert(schema.accounts).values(account).run();
+    db.insert(schema.accounts).values({ ...account, ownerId: activeOwnerId }).run();
   },
 
   updateAccount(id: string, data: Partial<Account>) {
     const db = getDb();
     db.update(schema.accounts)
       .set(data as any)
-      .where(eq(schema.accounts.id, id))
+      .where(and(eq(schema.accounts.id, id), eq(schema.accounts.ownerId, activeOwnerId)))
       .run();
   },
 
   deleteAccount(id: string) {
     const db = getDb();
-    db.delete(schema.accounts).where(eq(schema.accounts.id, id)).run();
+    db.delete(schema.accounts)
+      .where(and(eq(schema.accounts.id, id), eq(schema.accounts.ownerId, activeOwnerId)))
+      .run();
   },
 
   // ─── Categories ──────────────────────────────────────────────────────
   getCategories(): Category[] {
+    if (activeOwnerId === '__signed_out__') return [];
     const db = getDb();
-    const results = db.select().from(schema.categories).all();
+    const results = db
+      .select()
+      .from(schema.categories)
+      .where(eq(schema.categories.ownerId, activeOwnerId))
+      .all();
     return results.map((r) => ({
       id: r.id,
       name: r.name,
@@ -285,29 +499,34 @@ export const repository: DatabaseRepository = {
   },
 
   addCategory(category: Category) {
+    if (activeOwnerId === '__signed_out__') return;
     const db = getDb();
-    db.insert(schema.categories).values(category).run();
+    db.insert(schema.categories).values({ ...category, ownerId: activeOwnerId }).run();
   },
 
   updateCategory(id: string, data: Partial<Category>) {
     const db = getDb();
     db.update(schema.categories)
       .set(data as any)
-      .where(eq(schema.categories.id, id))
+      .where(and(eq(schema.categories.id, id), eq(schema.categories.ownerId, activeOwnerId)))
       .run();
   },
 
   deleteCategory(id: string) {
     const db = getDb();
-    db.delete(schema.categories).where(eq(schema.categories.id, id)).run();
+    db.delete(schema.categories)
+      .where(and(eq(schema.categories.id, id), eq(schema.categories.ownerId, activeOwnerId)))
+      .run();
   },
 
   // ─── Transactions ────────────────────────────────────────────────────
   getTransactions(): Transaction[] {
+    if (activeOwnerId === '__signed_out__') return [];
     const db = getDb();
     const results = db
       .select()
       .from(schema.transactions)
+      .where(eq(schema.transactions.ownerId, activeOwnerId))
       .orderBy(desc(schema.transactions.date))
       .all();
     return results.map((r) => ({
@@ -325,15 +544,16 @@ export const repository: DatabaseRepository = {
   },
 
   addTransaction(transaction: Transaction) {
+    if (activeOwnerId === '__signed_out__') return;
     const db = getDb();
-    db.insert(schema.transactions).values(transaction).run();
+    db.insert(schema.transactions).values({ ...transaction, ownerId: activeOwnerId }).run();
   },
 
   updateTransaction(id: string, data: Partial<Transaction>) {
     const db = getDb();
     db.update(schema.transactions)
       .set(data as any)
-      .where(eq(schema.transactions.id, id))
+      .where(and(eq(schema.transactions.id, id), eq(schema.transactions.ownerId, activeOwnerId)))
       .run();
   },
 
@@ -341,13 +561,20 @@ export const repository: DatabaseRepository = {
     const db = getDb();
     // Cascade-delete linked split expenses & participants idempotently
     this.deleteSplitByTransactionId(id);
-    db.delete(schema.transactions).where(eq(schema.transactions.id, id)).run();
+    db.delete(schema.transactions)
+      .where(and(eq(schema.transactions.id, id), eq(schema.transactions.ownerId, activeOwnerId)))
+      .run();
   },
 
   // ─── Friends ─────────────────────────────────────────────────────────
   getFriends(): Friend[] {
+    if (activeOwnerId === '__signed_out__') return [];
     const db = getDb();
-    const results = db.select().from(schema.friends).all();
+    const results = db
+      .select()
+      .from(schema.friends)
+      .where(eq(schema.friends.ownerId, activeOwnerId))
+      .all();
     return results.map((r) => ({
       id: r.id,
       name: r.name,
@@ -358,35 +585,52 @@ export const repository: DatabaseRepository = {
   },
 
   addFriend(friend: Friend) {
+    if (activeOwnerId === '__signed_out__') return;
     const db = getDb();
-    db.insert(schema.friends).values(friend).run();
+    db.insert(schema.friends).values({ ...friend, ownerId: activeOwnerId }).run();
   },
 
   updateFriend(id: string, data: Partial<Friend>) {
     const db = getDb();
     db.update(schema.friends)
       .set(data as any)
-      .where(eq(schema.friends.id, id))
+      .where(and(eq(schema.friends.id, id), eq(schema.friends.ownerId, activeOwnerId)))
       .run();
 
     if (data.name) {
       db.update(schema.splitParticipants)
         .set({ name: data.name })
-        .where(eq(schema.splitParticipants.friendId, id))
+        .where(
+          and(
+            eq(schema.splitParticipants.friendId, id),
+            eq(schema.splitParticipants.ownerId, activeOwnerId)
+          )
+        )
         .run();
     }
   },
 
   deleteFriend(id: string) {
     const db = getDb();
-    db.delete(schema.friends).where(eq(schema.friends.id, id)).run();
+    db.delete(schema.friends)
+      .where(and(eq(schema.friends.id, id), eq(schema.friends.ownerId, activeOwnerId)))
+      .run();
   },
 
   // ─── Split Expenses ──────────────────────────────────────────────────
   getSplitExpenses(): SplitExpense[] {
+    if (activeOwnerId === '__signed_out__') return [];
     const db = getDb();
-    const splits = db.select().from(schema.splitExpenses).all();
-    const participants = db.select().from(schema.splitParticipants).all();
+    const splits = db
+      .select()
+      .from(schema.splitExpenses)
+      .where(eq(schema.splitExpenses.ownerId, activeOwnerId))
+      .all();
+    const participants = db
+      .select()
+      .from(schema.splitParticipants)
+      .where(eq(schema.splitParticipants.ownerId, activeOwnerId))
+      .all();
 
     return splits.map((s) => ({
       id: s.id,
@@ -415,10 +659,15 @@ export const repository: DatabaseRepository = {
     split: Omit<SplitExpense, 'participants'>,
     participants: SplitParticipant[]
   ) {
+    if (activeOwnerId === '__signed_out__') return;
     const db = getDb();
-    db.insert(schema.splitExpenses).values(split).run();
+    db.insert(schema.splitExpenses)
+      .values({ ...split, ownerId: activeOwnerId })
+      .run();
     for (const p of participants) {
-      db.insert(schema.splitParticipants).values(p).run();
+      db.insert(schema.splitParticipants)
+        .values({ ...p, ownerId: activeOwnerId })
+        .run();
     }
   },
 
@@ -430,15 +679,22 @@ export const repository: DatabaseRepository = {
     const db = getDb();
     db.update(schema.splitExpenses)
       .set(data as any)
-      .where(eq(schema.splitExpenses.id, id))
+      .where(and(eq(schema.splitExpenses.id, id), eq(schema.splitExpenses.ownerId, activeOwnerId)))
       .run();
 
     if (participants) {
       db.delete(schema.splitParticipants)
-        .where(eq(schema.splitParticipants.splitExpenseId, id))
+        .where(
+          and(
+            eq(schema.splitParticipants.splitExpenseId, id),
+            eq(schema.splitParticipants.ownerId, activeOwnerId)
+          )
+        )
         .run();
       for (const p of participants) {
-        db.insert(schema.splitParticipants).values(p).run();
+        db.insert(schema.splitParticipants)
+          .values({ ...p, ownerId: activeOwnerId })
+          .run();
       }
     }
   },
@@ -452,22 +708,37 @@ export const repository: DatabaseRepository = {
     const db = getDb();
     db.update(schema.splitParticipants)
       .set({ isPaid: true, settledAt })
-      .where(eq(schema.splitParticipants.id, participantId))
+      .where(
+        and(
+          eq(schema.splitParticipants.id, participantId),
+          eq(schema.splitParticipants.ownerId, activeOwnerId)
+        )
+      )
       .run();
 
     db.update(schema.splitExpenses)
       .set({ status: newStatus })
-      .where(eq(schema.splitExpenses.id, splitExpenseId))
+      .where(
+        and(
+          eq(schema.splitExpenses.id, splitExpenseId),
+          eq(schema.splitExpenses.ownerId, activeOwnerId)
+        )
+      )
       .run();
   },
 
   deleteSplitExpense(id: string) {
     const db = getDb();
     db.delete(schema.splitParticipants)
-      .where(eq(schema.splitParticipants.splitExpenseId, id))
+      .where(
+        and(
+          eq(schema.splitParticipants.splitExpenseId, id),
+          eq(schema.splitParticipants.ownerId, activeOwnerId)
+        )
+      )
       .run();
     db.delete(schema.splitExpenses)
-      .where(eq(schema.splitExpenses.id, id))
+      .where(and(eq(schema.splitExpenses.id, id), eq(schema.splitExpenses.ownerId, activeOwnerId)))
       .run();
   },
 
@@ -476,7 +747,12 @@ export const repository: DatabaseRepository = {
     const linkedSplits = db
       .select({ id: schema.splitExpenses.id })
       .from(schema.splitExpenses)
-      .where(eq(schema.splitExpenses.transactionId, transactionId))
+      .where(
+        and(
+          eq(schema.splitExpenses.transactionId, transactionId),
+          eq(schema.splitExpenses.ownerId, activeOwnerId)
+        )
+      )
       .all();
 
     for (const s of linkedSplits) {
@@ -597,6 +873,33 @@ export const repository: DatabaseRepository = {
 
   addGroupMember(member: GroupMember) {
     const db = getDb();
+    const existingMembers = db
+      .select()
+      .from(schema.groupMembers)
+      .where(eq(schema.groupMembers.groupId, member.groupId))
+      .all();
+
+    const duplicate = existingMembers.find(
+      (m) =>
+        m.id === member.id ||
+        (member.userId && m.userId === member.userId) ||
+        (member.friendId && m.friendId === member.friendId)
+    );
+
+    if (duplicate) {
+      db.update(schema.groupMembers)
+        .set({
+          name: member.name || duplicate.name,
+          avatarUrl: member.avatarUrl || duplicate.avatarUrl,
+          role: member.role || duplicate.role || 'member',
+          userId: member.userId || duplicate.userId,
+          friendId: member.friendId ?? duplicate.friendId,
+        })
+        .where(eq(schema.groupMembers.id, duplicate.id))
+        .run();
+      return;
+    }
+
     db.insert(schema.groupMembers).values({
       id: member.id,
       groupId: member.groupId,
@@ -1004,6 +1307,8 @@ export const repository: DatabaseRepository = {
       description: e.description,
       amount: e.amount,
       paidByFriendId: e.paidByFriendId,
+      paidByMemberId: e.paidByMemberId ?? null,
+      paidByUserId: e.paidByUserId ?? null,
       date: e.date,
       splitMethod: (e.splitMethod as any) || 'equal',
       createdAt: e.createdAt,
@@ -1015,6 +1320,8 @@ export const repository: DatabaseRepository = {
           id: p.id,
           groupExpenseId: p.groupExpenseId,
           friendId: p.friendId,
+          memberId: p.memberId ?? null,
+          userId: p.userId ?? null,
           shareAmount: p.shareAmount,
           friend: p.friendId ? friendMap.get(p.friendId) || null : null,
         })),
@@ -1032,6 +1339,8 @@ export const repository: DatabaseRepository = {
       description: expense.description,
       amount: expense.amount,
       paidByFriendId: expense.paidByFriendId,
+      paidByMemberId: expense.paidByMemberId ?? null,
+      paidByUserId: expense.paidByUserId ?? null,
       date: expense.date,
       splitMethod: expense.splitMethod,
       createdAt: expense.createdAt,
@@ -1043,6 +1352,8 @@ export const repository: DatabaseRepository = {
         id: p.id,
         groupExpenseId: p.groupExpenseId,
         friendId: p.friendId,
+        memberId: p.memberId ?? null,
+        userId: p.userId ?? null,
         shareAmount: p.shareAmount,
       }).run();
     }
@@ -1069,6 +1380,8 @@ export const repository: DatabaseRepository = {
           id: p.id,
           groupExpenseId: p.groupExpenseId,
           friendId: p.friendId,
+          memberId: p.memberId ?? null,
+          userId: p.userId ?? null,
           shareAmount: p.shareAmount,
         }).run();
       }
@@ -1100,7 +1413,11 @@ export const repository: DatabaseRepository = {
       id: s.id,
       groupId: s.groupId,
       fromFriendId: s.fromFriendId,
+      fromMemberId: s.fromMemberId ?? null,
+      fromUserId: s.fromUserId ?? null,
       toFriendId: s.toFriendId,
+      toMemberId: s.toMemberId ?? null,
+      toUserId: s.toUserId ?? null,
       amount: s.amount,
       date: s.date,
       createdAt: s.createdAt,
@@ -1115,7 +1432,11 @@ export const repository: DatabaseRepository = {
       id: settlement.id,
       groupId: settlement.groupId,
       fromFriendId: settlement.fromFriendId,
+      fromMemberId: settlement.fromMemberId ?? null,
+      fromUserId: settlement.fromUserId ?? null,
       toFriendId: settlement.toFriendId,
+      toMemberId: settlement.toMemberId ?? null,
+      toUserId: settlement.toUserId ?? null,
       amount: settlement.amount,
       date: settlement.date,
       createdAt: settlement.createdAt,
@@ -1156,16 +1477,32 @@ export const repository: DatabaseRepository = {
 
   upsertGroupMember(member: GroupMember) {
     const db = getDb();
-    const existing = db.select().from(schema.groupMembers).where(eq(schema.groupMembers.id, member.id)).all();
+    const byId = db.select().from(schema.groupMembers).where(eq(schema.groupMembers.id, member.id)).all();
+    const byUser =
+      byId.length === 0 && member.userId
+        ? db
+            .select()
+            .from(schema.groupMembers)
+            .where(
+              and(
+                eq(schema.groupMembers.groupId, member.groupId),
+                eq(schema.groupMembers.userId, member.userId)
+              )
+            )
+            .all()
+        : [];
+    const existing = byId.length > 0 ? byId : byUser;
+
     if (existing.length > 0) {
       db.update(schema.groupMembers)
         .set({
-          name: member.name,
-          avatarUrl: member.avatarUrl,
-          role: member.role || 'member',
-          userId: member.userId || null,
+          name: member.name ?? existing[0].name,
+          avatarUrl: member.avatarUrl ?? existing[0].avatarUrl,
+          role: member.role || existing[0].role || 'member',
+          userId: member.userId ?? existing[0].userId,
+          friendId: member.friendId ?? existing[0].friendId,
         })
-        .where(eq(schema.groupMembers.id, member.id))
+        .where(eq(schema.groupMembers.id, existing[0].id))
         .run();
     } else {
       db.insert(schema.groupMembers)
@@ -1203,7 +1540,11 @@ export const repository: DatabaseRepository = {
       db.update(schema.groupSettlements)
         .set({
           fromFriendId: settlement.fromFriendId,
+          fromMemberId: settlement.fromMemberId ?? null,
+          fromUserId: settlement.fromUserId ?? null,
           toFriendId: settlement.toFriendId,
+          toMemberId: settlement.toMemberId ?? null,
+          toUserId: settlement.toUserId ?? null,
           amount: settlement.amount,
           date: settlement.date,
         })
@@ -1218,17 +1559,22 @@ export const repository: DatabaseRepository = {
   // ─── Settings ────────────────────────────────────────────────────────
   getSetting(key: string): string | null {
     const db = getDb();
-    const res = db.select().from(schema.appSettings).where(eq(schema.appSettings.key, key)).all();
+    const resolvedKey = scopedSettingKey(key);
+    const res = db.select().from(schema.appSettings).where(eq(schema.appSettings.key, resolvedKey)).all();
     return res.length > 0 ? res[0].value : null;
   },
 
   setSetting(key: string, value: string): void {
+    if (activeOwnerId === '__signed_out__' && key !== 'themeMode' && key !== 'legacy_owner_claimed') {
+      return;
+    }
     const db = getDb();
-    const existing = db.select().from(schema.appSettings).where(eq(schema.appSettings.key, key)).all();
+    const resolvedKey = scopedSettingKey(key);
+    const existing = db.select().from(schema.appSettings).where(eq(schema.appSettings.key, resolvedKey)).all();
     if (existing.length > 0) {
-      db.update(schema.appSettings).set({ value }).where(eq(schema.appSettings.key, key)).run();
+      db.update(schema.appSettings).set({ value }).where(eq(schema.appSettings.key, resolvedKey)).run();
     } else {
-      db.insert(schema.appSettings).values({ key, value }).run();
+      db.insert(schema.appSettings).values({ key: resolvedKey, value }).run();
     }
   },
 
@@ -1321,7 +1667,9 @@ export const repository: DatabaseRepository = {
       'profileUpdatedAt',
     ];
     for (const key of keys) {
-      db.delete(schema.appSettings).where(eq(schema.appSettings.key, key)).run();
+      db.delete(schema.appSettings)
+        .where(eq(schema.appSettings.key, scopedSettingKey(key)))
+        .run();
     }
   },
 };
