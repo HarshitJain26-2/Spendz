@@ -119,41 +119,9 @@ export default function AddOrEditGroupExpenseScreen() {
     }
   }, [existingExpense, group, currentUserId]);
 
-  if (!group) {
-    return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-            <ArrowLeft size={20} color={colors.textPrimary} />
-          </TouchableOpacity>
-        </View>
-        <View style={styles.center}>
-          <Text style={{ color: colors.textSecondary }}>Group not found.</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  const myDisplayName = userProfile.fullName || userProfile.name || 'You';
   const numericAmount = parseFloat(amount) || 0;
 
-  // Toggle participant in split
-  const toggleParticipant = (memberId: string) => {
-    setSelectedParticipantIds((prev) => {
-      const exists = prev.includes(memberId);
-      if (exists) {
-        if (prev.length <= 1) {
-          Alert.alert('Notice', 'At least one participant must be included in the split.');
-          return prev;
-        }
-        return prev.filter((id) => id !== memberId);
-      } else {
-        return [...prev, memberId];
-      }
-    });
-  };
-
-  // Equal split calculation
+  // Equal split calculation (placed above early return to satisfy Rules of Hooks)
   const equalShares = useMemo(() => {
     if (splitMethod !== 'equal' || selectedParticipantIds.length === 0 || numericAmount <= 0) {
       return {};
@@ -183,6 +151,39 @@ export default function AddOrEditGroupExpenseScreen() {
     });
     return Math.round(sum * 100) / 100;
   }, [selectedParticipantIds, customShares]);
+
+  if (!group) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={styles.header}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+            <ArrowLeft size={20} color={colors.textPrimary} />
+          </TouchableOpacity>
+        </View>
+        <View style={styles.center}>
+          <Text style={{ color: colors.textSecondary }}>Group not found.</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const myDisplayName = userProfile.fullName || userProfile.name || 'You';
+
+  // Toggle participant in split
+  const toggleParticipant = (memberId: string) => {
+    setSelectedParticipantIds((prev) => {
+      const exists = prev.includes(memberId);
+      if (exists) {
+        if (prev.length <= 1) {
+          Alert.alert('Notice', 'At least one participant must be included in the split.');
+          return prev;
+        }
+        return prev.filter((id) => id !== memberId);
+      } else {
+        return [...prev, memberId];
+      }
+    });
+  };
 
   const customDifference = Math.round((numericAmount - customSum) * 100) / 100;
   const isCustomValid = Math.abs(customDifference) < 0.01;

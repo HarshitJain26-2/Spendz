@@ -22,13 +22,19 @@ import {
   User,
   ShieldCheck,
   LogOut,
+  Trash2,
 } from 'lucide-react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { useAppStore } from '@/store/appStore';
 import { useAccountStore } from '@/store/accountStore';
 import { useCategoryStore } from '@/store/categoryStore';
+import { useTransactionStore } from '@/store/transactionStore';
+import { useFriendStore } from '@/store/friendStore';
+import { useSplitStore } from '@/store/splitStore';
 import { useAuthStore } from '@/store/authStore';
+import { repository } from '@/database';
 import { supabase } from '@/lib/supabase';
+import { SupabaseQueries } from '@/lib/supabaseQueries';
 import { Card } from '@/components/ui/Card';
 import { Avatar } from '@/components/ui/Avatar';
 import { typography } from '@/theme/typography';
@@ -122,15 +128,53 @@ export default function SettingsScreen() {
   const handleResetData = () => {
     showAlert(
       'Reset All Data',
-      'Are you sure you want to reset all data? This will restore the app to factory settings. This action cannot be undone.',
+      'Are you sure you want to reset all local personal data for this account? Your accounts, transactions, friends, and splits on this device will be permanently cleared.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Reset Everything',
           style: 'destructive',
           onPress: () => {
+            const ownerId = repository.getActiveOwnerId();
+            repository.clearOwnerData(ownerId);
+            repository.seedDefaultCategories();
+            useAccountStore.getState().reset();
+            useTransactionStore.getState().reset();
+            useFriendStore.getState().reset();
+            useSplitStore.getState().reset();
+            useCategoryStore.getState().loadCategories();
             useAppStore.getState().setHasOnboarded(false);
-            router.replace('/onboarding' as any);
+            router.replace('/onboarding/setup' as any);
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDeleteAccount = () => {
+    showAlert(
+      'Delete Account',
+      'This will permanently delete your Spendz account, profile, and personal data. Shared group expense history will be anonymized ("Deleted User") so other group members’ balances remain accurate. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete Permanently',
+          style: 'destructive',
+          onPress: async () => {
+            const userId = authUser?.id;
+            const res = await SupabaseQueries.deleteMyAccountInSupabase();
+            if (!res.success) {
+              showAlert(
+                'Deletion Failed',
+                res.error || 'Unable to delete account right now. Please try again.'
+              );
+              return;
+            }
+            if (userId) {
+              repository.clearOwnerData(userId);
+            }
+            await useAuthStore.getState().signOut();
+            router.replace('/auth/sign-in' as any);
           },
         },
       ]
@@ -479,6 +523,104 @@ export default function SettingsScreen() {
                   style={[styles.menuSub, { color: colors.textTertiary }]}
                 >
                   Clear all local transactions and cache
+                </Text>
+              </View>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </TouchableOpacity>
+
+          <View
+            style={[styles.divider, { backgroundColor: colors.border }]}
+          />
+
+          {/* Delete Account */}
+          <TouchableOpacity
+            onPress={handleDeleteAccount}
+            style={styles.menuRow}
+            activeOpacity={0.7}
+          >
+            <View style={styles.menuLeft}>
+              <View
+                style={[
+                  styles.iconContainer,
+                  { backgroundColor: 'rgba(239, 68, 68, 0.1)' },
+                ]}
+              >
+                <Trash2 size={20} color={colors.expense} strokeWidth={2} />
+              </View>
+              <View>
+                <Text
+                  style={[styles.menuTitle, { color: colors.expense }]}
+                >
+                  Delete Account
+                </Text>
+                <Text
+                  style={[styles.menuSub, { color: colors.textTertiary }]}
+                >
+                  Permanently remove account and personal data
+                </Text>
+              </View>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </TouchableOpacity>
+        </Card>
+
+        {/* Section: LEGAL & PRIVACY */}
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+            LEGAL & PRIVACY
+          </Text>
+        </View>
+
+        <Card padding="none" style={styles.groupedCard}>
+          <TouchableOpacity
+            onPress={() => router.push('/settings/privacy-policy' as any)}
+            style={styles.menuRow}
+            activeOpacity={0.7}
+          >
+            <View style={styles.menuLeft}>
+              <View
+                style={[
+                  styles.iconContainer,
+                  { backgroundColor: colors.surfaceElevated },
+                ]}
+              >
+                <ShieldCheck size={20} color={colors.accent} strokeWidth={2} />
+              </View>
+              <View>
+                <Text style={[styles.menuTitle, { color: colors.textPrimary }]}>
+                  Privacy Policy
+                </Text>
+                <Text style={[styles.menuSub, { color: colors.textTertiary }]}>
+                  Data collection, retention & deletion
+                </Text>
+              </View>
+            </View>
+            <ChevronRight size={18} color={colors.textTertiary} />
+          </TouchableOpacity>
+
+          <View style={[styles.divider, { backgroundColor: colors.border }]} />
+
+          <TouchableOpacity
+            onPress={() => router.push('/settings/terms' as any)}
+            style={styles.menuRow}
+            activeOpacity={0.7}
+          >
+            <View style={styles.menuLeft}>
+              <View
+                style={[
+                  styles.iconContainer,
+                  { backgroundColor: colors.surfaceElevated },
+                ]}
+              >
+                <FileText size={20} color={colors.accent} strokeWidth={2} />
+              </View>
+              <View>
+                <Text style={[styles.menuTitle, { color: colors.textPrimary }]}>
+                  Terms of Service
+                </Text>
+                <Text style={[styles.menuSub, { color: colors.textTertiary }]}>
+                  Usage terms & disclaimers
                 </Text>
               </View>
             </View>

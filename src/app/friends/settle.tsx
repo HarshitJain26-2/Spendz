@@ -58,8 +58,6 @@ export default function SettleScreen() {
   );
   const settleCustomAmount = useSplitStore((s) => s.settleCustomAmount);
   const accounts = useAccountStore((s) => s.accounts);
-  const addTransaction = useTransactionStore((s) => s.addTransaction);
-
   const [accountId, setAccountId] = useState(accounts[0]?.id || '');
   const [applyAccountEffect, setApplyAccountEffect] = useState(true);
   const [customAmount, setCustomAmount] = useState('');
@@ -191,21 +189,12 @@ export default function SettleScreen() {
     // Settle full or partial custom amount across split records
     settleCustomAmount(friend.id, effectiveAmount);
 
-    // Handle account balance updates
+    // Handle account balance updates symmetrically without inflating earned income
     if (applyAccountEffect && accountId && effectiveAmount > 0) {
       if (isUserOwing) {
-        // User is paying friend back: directly deduct from account WITHOUT creating an expense transaction
         useAccountStore.getState().updateBalance(accountId, -effectiveAmount);
       } else {
-        // Friend is paying user: record incoming income transaction to reflect received funds
-        addTransaction({
-          type: 'income',
-          amount: effectiveAmount,
-          accountId,
-          categoryId: null,
-          note: `Settlement from ${friend.name}`,
-          date: getTodayISO(),
-        });
+        useAccountStore.getState().updateBalance(accountId, effectiveAmount);
       }
     }
 

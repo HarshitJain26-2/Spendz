@@ -23,12 +23,14 @@ import { useTheme } from '@/hooks/useTheme';
 import { useBottomTabInset } from '@/hooks/useBottomTabInset';
 import { useTransactionStore } from '@/store/transactionStore';
 import { useCategoryStore } from '@/store/categoryStore';
+import { useSplitStore } from '@/store/splitStore';
 import { useAppStore } from '@/store/appStore';
 import { TransactionItem } from '@/components/transaction/TransactionItem';
 import { ActivityInsightCard } from '@/components/home/ActivityInsightCard';
 import { Avatar } from '@/components/ui/Avatar';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { formatActivityDateHeader, getDateKey, formatMonthShort } from '@/utils/date';
+import { getUserPersonalExpense } from '@/utils/calculations';
 import { formatCurrency } from '@/utils/currency';
 import { typography } from '@/theme/typography';
 import { borderRadius, spacing, shadows } from '@/theme/spacing';
@@ -42,22 +44,24 @@ export default function ActivityScreen() {
   const bottomTabInset = useBottomTabInset(spacing.lg);
   const userProfile = useAppStore((s) => s.userProfile);
   const transactions = useTransactionStore((s) => s.transactions);
+  const splitExpenses = useSplitStore((s) => s.splitExpenses);
   const categories = useCategoryStore((s) => s.categories);
   const getCategoryById = useCategoryStore((s) => s.getCategoryById);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FilterType>('all');
 
-  // Summary totals for chips
+  // Summary totals for chips (using split-adjusted personal expense)
   const { totalExpense, totalIncome } = useMemo(() => {
+    const splitByTxId = new Map(splitExpenses.map((s) => [s.transactionId, s]));
     let exp = 0;
     let inc = 0;
     for (const t of transactions) {
-      if (t.type === 'expense') exp += t.amount;
+      if (t.type === 'expense') exp += getUserPersonalExpense(t, splitByTxId.get(t.id));
       if (t.type === 'income') inc += t.amount;
     }
     return { totalExpense: exp, totalIncome: inc };
-  }, [transactions]);
+  }, [transactions, splitExpenses]);
 
   const filteredTransactions = useMemo(() => {
     return transactions.filter((t) => {
@@ -100,7 +104,8 @@ export default function ActivityScreen() {
 
         for (const item of items) {
           if (item.type === 'expense') {
-            dayExpense += item.amount;
+            const split = splitExpenses.find((s) => s.transactionId === item.id);
+            dayExpense += getUserPersonalExpense(item, split);
             transferOnly = false;
           } else if (item.type === 'income') {
             dayIncome += item.amount;
@@ -175,7 +180,10 @@ export default function ActivityScreen() {
 
         <View style={styles.headerRight}>
           <TouchableOpacity
+            onPress={() => router.push('/insights' as any)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="View spending insights"
             style={[styles.iconButton, { backgroundColor: colors.surface, borderColor: colors.border }]}
           >
             <Bell size={18} color={colors.textPrimary} />

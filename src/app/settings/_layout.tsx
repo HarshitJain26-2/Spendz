@@ -27,6 +27,8 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen name="appearance" />
+      <Stack.Screen name="privacy-policy" />
+      <Stack.Screen name="terms" />
     </Stack>
   );
 }

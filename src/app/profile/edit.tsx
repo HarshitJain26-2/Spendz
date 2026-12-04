@@ -310,6 +310,7 @@ export default function EditProfileScreen() {
                 label="Email Address"
                 placeholder="e.g., harshit@example.com"
                 value={email}
+                editable={!authUser?.email}
                 onChangeText={(text) => {
                   setEmail(text);
                   if (emailError) setEmailError('');

@@ -184,6 +184,11 @@ export default function EditTransactionScreen() {
     syncPayer(isMeSelected, next);
   };
 
+  const filteredCategories = useMemo(
+    () => categories.filter((c) => c.type === (type === 'income' ? 'income' : 'expense')),
+    [categories, type]
+  );
+
   if (!transaction) {
     return (
       <SafeAreaView
@@ -205,11 +210,6 @@ export default function EditTransactionScreen() {
 
   const isFriendPaid = Boolean(splitExpense && paidByType === 'friend' && paidByFriendId);
   const payerFriend = allAvailableFriends.find((f) => f.id === paidByFriendId);
-
-  const filteredCategories = useMemo(
-    () => categories.filter((c) => c.type === (type === 'income' ? 'income' : 'expense')),
-    [categories, type]
-  );
 
   const handleTypeChange = (newType: 'expense' | 'income') => {
     setType(newType);

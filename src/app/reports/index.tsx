@@ -66,11 +66,11 @@ export default function ReportsScreen() {
   // Week navigation: offset in weeks from current week (0 = current)
   const [weekOffset, setWeekOffset] = useState(0);
 
-  // Custom date strings (YYYY-MM-DD)
-  const todayISO = new Date().toISOString().split('T')[0];
-  const firstOfMonthISO = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-    .toISOString()
-    .split('T')[0];
+  // Custom date strings (YYYY-MM-DD in local timezone)
+  const localNow = new Date();
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const todayISO = `${localNow.getFullYear()}-${pad2(localNow.getMonth() + 1)}-${pad2(localNow.getDate())}`;
+  const firstOfMonthISO = `${localNow.getFullYear()}-${pad2(localNow.getMonth() + 1)}-01`;
 
   const [customStartDate, setCustomStartDate] = useState(firstOfMonthISO);
   const [customEndDate, setCustomEndDate] = useState(todayISO);

@@ -299,7 +299,10 @@ export default function FriendsScreen() {
 
         <View style={styles.headerRight}>
           <TouchableOpacity
+            onPress={() => router.push('/groups' as any)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="View all groups"
             style={[
               styles.iconButton,
               { backgroundColor: colors.surface, borderColor: colors.border },
