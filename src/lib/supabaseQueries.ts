@@ -383,12 +383,51 @@ export const SupabaseQueries = {
   // ─── Groups & Invites ────────────────────────────────────────────────
   async getInviteByCode(
     code: string
-  ): Promise<{ invite: any; group: any; members: any[] } | null> {
+  ): Promise<{ invite: any; group: any; members: any[]; memberCount?: number } | null> {
     if (!isSupabaseConfigured()) return null;
     const normalized = code.trim().toUpperCase();
 
-    const { data: authData } = await supabase.auth.getUser();
-    const user = authData?.user;
+    if (__DEV__) {
+      console.log('[GROUP INVITE] previewing code:', normalized);
+    }
+
+    // Prefer secure code-validated RPC (P0-3)
+    const { data: rpcData, error: rpcErr } = await supabase.rpc('preview_group_invite', {
+      invite_code: normalized,
+    });
+
+    if (!rpcErr) {
+      if (!rpcData) return null;
+      const inv = (rpcData as any).invite;
+      const grp = (rpcData as any).group;
+      if (!inv || !grp) return null;
+      return {
+        invite: {
+          id: inv.id,
+          groupId: inv.group_id,
+          code: inv.code,
+          createdBy: inv.created_by,
+          createdAt: inv.created_at,
+          expiresAt: inv.expires_at,
+          isActive: inv.is_active,
+        },
+        group: {
+          id: grp.id,
+          name: grp.name,
+          icon: grp.icon,
+          createdAt: grp.created_at,
+          updatedAt: grp.updated_at,
+        },
+        members: [],
+        memberCount: Number((rpcData as any).member_count) || 0,
+      };
+    }
+
+    // If migration 09 RPC is not yet deployed on remote, log and fall back to legacy query
+    if ((rpcErr as any).code !== 'PGRST202') {
+      console.error('[GROUP INVITE] preview_group_invite error:', rpcErr.message);
+      return null;
+    }
 
     const { data: inviteData, error: inviteErr } = await supabase
       .from('group_invites')
@@ -397,24 +436,7 @@ export const SupabaseQueries = {
       .eq('is_active', true)
       .maybeSingle();
 
-    console.log('[GROUP INVITE] code:', normalized);
-    console.log('[GROUP INVITE] invite found:', !!inviteData);
-    console.log('[GROUP INVITE] group id:', inviteData?.group_id);
-    console.log('[GROUP INVITE] current user:', user?.id);
-
-    if (inviteErr) {
-      console.error('[GROUP INVITE] lookup error:', inviteErr);
-      if (
-        inviteErr.code === '42501' ||
-        inviteErr.message?.toLowerCase().includes('permission') ||
-        inviteErr.message?.toLowerCase().includes('policy')
-      ) {
-        console.error('[GROUP INVITE] RLS / permission failure detected:', inviteErr.message);
-      }
-      return null;
-    }
-    if (!inviteData) {
-      console.log('[GROUP INVITE] No active invite row found in Supabase for code:', normalized);
+    if (inviteErr || !inviteData) {
       return null;
     }
 
@@ -425,18 +447,13 @@ export const SupabaseQueries = {
       .maybeSingle();
 
     if (groupErr || !groupData) {
-      console.error('[GROUP INVITE] lookup error (group):', groupErr?.message);
       return null;
     }
 
-    const { data: membersData, error: membersErr } = await supabase
+    const { data: membersData } = await supabase
       .from('group_members')
       .select('*')
       .eq('group_id', inviteData.group_id);
-
-    if (membersErr) {
-      console.warn('[SUPABASE LOOKUP] Members lookup warning:', membersErr.message);
-    }
 
     return {
       invite: {
@@ -597,38 +614,50 @@ export const SupabaseQueries = {
         console.log('[SUPABASE GROUP SYNC] Group already exists. Preserving original owner:', existingGroup.created_by);
       }
 
-      // Step 3: Insert new invite into Supabase
-      const normalizedCode = invite.code.trim().toUpperCase();
-      console.log('[SUPABASE GROUP SYNC] Inserting new invite into Supabase:', normalizedCode);
+      // Step 3: Insert new invite into Supabase (with collision retry on 23505)
+      let normalizedCode = invite.code.trim().toUpperCase();
+      if (__DEV__) {
+        console.log('[SUPABASE GROUP SYNC] Inserting new invite into Supabase:', normalizedCode);
+      }
 
-      const { data: insertedInvite, error: inviteError } = await supabase
-        .from('group_invites')
-        .insert({
-          id: invite.id,
-          group_id: group.id,
-          code: normalizedCode,
-          created_by: authUser.id,
-          created_at: invite.createdAt || new Date().toISOString(),
-          expires_at: invite.expiresAt || null,
-          is_active: true,
-        })
-        .select('*')
-        .maybeSingle();
+      let insertedInvite: any = null;
+      let inviteError: any = null;
 
-      if (inviteError) {
-        // If conflict (e.g. concurrent invite creation), attempt to fetch the active invite
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const res = await supabase
+          .from('group_invites')
+          .insert({
+            id: attempt === 0 ? invite.id : `${invite.id}_${attempt}`,
+            group_id: group.id,
+            code: normalizedCode,
+            created_by: authUser.id,
+            created_at: invite.createdAt || new Date().toISOString(),
+            expires_at: invite.expiresAt || null,
+            is_active: true,
+          })
+          .select('*')
+          .maybeSingle();
+
+        insertedInvite = res.data;
+        inviteError = res.error;
+
+        if (!inviteError) break;
+
         if (inviteError.code === '23505') {
           try {
             const fallbackInvite = await this.getActiveInviteForGroup(group.id);
             if (fallbackInvite) {
-              return {
-                success: true,
-                invite: fallbackInvite,
-              };
+              return { success: true, invite: fallbackInvite };
             }
           } catch (_) {}
+          // Collision with another group's code: generate a new suffix and retry
+          normalizedCode = `${normalizedCode.slice(0, 6)}${Math.floor(10 + Math.random() * 89)}`;
+          continue;
         }
+        break;
+      }
 
+      if (inviteError) {
         console.error('[SUPABASE GROUP SYNC] Failed to insert invite in Supabase:', {
           code: inviteError.code,
           message: inviteError.message,
@@ -637,8 +666,10 @@ export const SupabaseQueries = {
         return { success: false, error: inviteError.message, code: inviteError.code };
       }
 
-      const verified = insertedInvite || invite;
-      console.log('[SUPABASE GROUP SYNC] Invite created successfully in Supabase:', verified.code);
+      const verified = insertedInvite || { ...invite, code: normalizedCode };
+      if (__DEV__) {
+        console.log('[SUPABASE GROUP SYNC] Invite created successfully in Supabase:', verified.code);
+      }
       return {
         success: true,
         invite: {
@@ -763,6 +794,54 @@ export const SupabaseQueries = {
     }
   },
 
+  async joinGroupByInviteCodeInSupabase(
+    inviteCode: string,
+    memberName?: string | null,
+    memberAvatar?: string | null
+  ): Promise<{ success: boolean; alreadyMember?: boolean; member?: any; message?: string }> {
+    if (!isSupabaseConfigured()) {
+      return { success: false, message: 'Internet connection is required to join a group.' };
+    }
+    try {
+      const { data, error } = await supabase.rpc('join_group_by_invite', {
+        invite_code: inviteCode.trim().toUpperCase(),
+        member_name: memberName || null,
+        member_avatar: memberAvatar || null,
+      });
+
+      if (error) {
+        if ((error as any).code === 'PGRST202') {
+          return { success: false, message: 'Server invite function unavailable (migration 09 required).' };
+        }
+        return { success: false, message: error.message };
+      }
+
+      const res = data as any;
+      if (!res?.success) {
+        return { success: false, message: res?.error || 'Failed to join group.' };
+      }
+
+      return {
+        success: true,
+        alreadyMember: Boolean(res.already_member),
+        member: res.member
+          ? {
+              id: res.member.id,
+              groupId: res.member.group_id,
+              userId: res.member.user_id,
+              name: res.member.name,
+              avatarUrl: res.member.avatar_url,
+              role: res.member.role || 'member',
+              createdAt: res.member.created_at,
+              friendId: null,
+            }
+          : undefined,
+      };
+    } catch (e: any) {
+      return { success: false, message: e?.message || 'Network error joining group.' };
+    }
+  },
+
   async joinGroupInSupabase(groupId: string, member: any): Promise<{ success: boolean; message?: string }> {
     if (!isSupabaseConfigured()) {
       return { success: false, message: 'Internet connection is required to join a group.' };
@@ -884,7 +963,7 @@ export const SupabaseQueries = {
 
       // 3. Expenses
       let expenses: any[] | null = null;
-      if (isExpensesTableAvailable !== false) {
+      {
         const { data: expensesData, error: expErr } = await supabase
           .from('group_expenses')
           .select('*')
@@ -893,7 +972,6 @@ export const SupabaseQueries = {
 
         if (expErr) {
           if (expErr.message?.includes('Could not find the table') || (expErr as any).code === 'PGRST205') {
-            isExpensesTableAvailable = false;
             if (!hasLoggedMissingExpensesTable) {
               hasLoggedMissingExpensesTable = true;
               console.error(
@@ -904,7 +982,6 @@ export const SupabaseQueries = {
             console.warn('[SUPABASE GROUP] Failed to fetch group expenses:', expErr.message);
           }
         } else {
-          isExpensesTableAvailable = true;
           // 4. Participants
           const expenseIds = (expensesData || []).map((e: any) => e.id);
           let participantsByExpense = new Map<string, any[]>();
@@ -949,7 +1026,7 @@ export const SupabaseQueries = {
 
       // 5. Settlements
       let settlements: any[] | null = null;
-      if (isSettlementsTableAvailable !== false) {
+      {
         const { data: setlData, error: setlErr } = await supabase
           .from('group_settlements')
           .select('*')
@@ -958,7 +1035,6 @@ export const SupabaseQueries = {
 
         if (setlErr) {
           if (setlErr.message?.includes('Could not find the table') || (setlErr as any).code === 'PGRST205') {
-            isSettlementsTableAvailable = false;
             if (!hasLoggedMissingSettlementsTable) {
               hasLoggedMissingSettlementsTable = true;
               console.error(
@@ -969,7 +1045,6 @@ export const SupabaseQueries = {
             console.warn('[SUPABASE GROUP] Failed to fetch group settlements:', setlErr.message);
           }
         } else {
-          isSettlementsTableAvailable = true;
           settlements = (setlData || []).map((s: any) => ({
             id: s.id,
             groupId: s.group_id,
@@ -1119,6 +1194,37 @@ export const SupabaseQueries = {
   ): Promise<{ success: boolean; error?: string }> {
     if (!isSupabaseConfigured()) return { success: true };
     try {
+      const partPayload =
+        participants && participants.length > 0
+          ? participants.map((p) => ({
+              id: p.id,
+              member_id: p.memberId || p.friendId || null,
+              user_id: p.userId || null,
+              share_amount: p.shareAmount,
+            }))
+          : null;
+
+      const { error: rpcErr } = await supabase.rpc('update_group_expense_atomic', {
+        p_expense_id: expenseId,
+        p_description: updates.description ?? null,
+        p_amount: updates.amount ?? null,
+        p_paid_by_friend_id: updates.paidByFriendId ?? null,
+        p_paid_by_member_id: updates.paidByMemberId ?? updates.paidByFriendId ?? null,
+        p_paid_by_user_id: updates.paidByUserId ?? null,
+        p_date: updates.date ?? null,
+        p_split_method: updates.splitMethod ?? null,
+        p_participants: partPayload,
+      });
+
+      if (!rpcErr) {
+        return { success: true };
+      }
+
+      if ((rpcErr as any).code !== 'PGRST202') {
+        console.error('[SUPABASE GROUP] Failed to atomically update group expense:', rpcErr.message);
+        return { success: false, error: rpcErr.message };
+      }
+
       const expensePayload: any = {
         updated_at: new Date().toISOString(),
       };
@@ -1218,6 +1324,61 @@ export const SupabaseQueries = {
       return { success: true };
     } catch (e: any) {
       console.error('[SUPABASE GROUP] Exception creating settlement:', e);
+      return { success: false, error: e?.message };
+    }
+  },
+
+  async updateGroupInSupabase(groupId: string, data: { name?: string; icon?: string }): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured()) return { success: true };
+    try {
+      const { error } = await supabase
+        .from('groups')
+        .update({
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(data.icon !== undefined ? { icon: data.icon } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', groupId);
+      if (error) return { success: false, error: error.message };
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e?.message };
+    }
+  },
+
+  async deleteGroupInSupabase(groupId: string): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured()) return { success: true };
+    try {
+      const { error } = await supabase.from('groups').delete().eq('id', groupId);
+      if (error) return { success: false, error: error.message };
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e?.message };
+    }
+  },
+
+  async removeGroupMemberFromSupabase(groupId: string, memberId: string): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured()) return { success: true };
+    try {
+      const { error } = await supabase
+        .from('group_members')
+        .delete()
+        .eq('group_id', groupId)
+        .eq('id', memberId);
+      if (error) return { success: false, error: error.message };
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e?.message };
+    }
+  },
+
+  async deleteMyAccountInSupabase(): Promise<{ success: boolean; error?: string }> {
+    if (!isSupabaseConfigured()) return { success: true };
+    try {
+      const { error } = await supabase.rpc('delete_my_account');
+      if (error) return { success: false, error: error.message };
+      return { success: true };
+    } catch (e: any) {
       return { success: false, error: e?.message };
     }
   },

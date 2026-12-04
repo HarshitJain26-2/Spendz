@@ -136,7 +136,7 @@ export function calculateGroupSummary(
 
     const isPaidByMe = Boolean(
       (currentUserId && exp.paidByUserId && exp.paidByUserId === currentUserId) ||
-      (!currentUserId && exp.paidByFriendId === null)
+      (!exp.paidByUserId && !exp.paidByFriendId && !exp.paidByMemberId)
     );
 
     if (isPaidByMe) {
@@ -145,7 +145,7 @@ export function calculateGroupSummary(
 
     const myParticipant = exp.participants?.find((p) =>
       (currentUserId && p.userId && p.userId === currentUserId) ||
-      (!currentUserId && p.friendId === null)
+      (!p.userId && p.friendId === null)
     );
     if (myParticipant) {
       yourShare += Number(myParticipant.shareAmount) || 0;
@@ -532,14 +532,19 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       return () => {};
     }
 
-    console.log('[GROUP STORE] Subscribing to Supabase Realtime for group:', groupId);
-    const channelName = `group-live-${groupId}`;
+    if (__DEV__) {
+      console.log('[GROUP STORE] Subscribing to Supabase Realtime for group:', groupId);
+    }
+    const channelName = `group-live-${groupId}-${generateId()}`;
 
     let debounceTimer: any = null;
     const triggerReload = () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        console.log('[GROUP STORE REALTIME] Change detected for group', groupId, '- rehydrating...');
+        lastUserGroupsSyncTime = 0;
+        if (__DEV__) {
+          console.log('[GROUP STORE REALTIME] Change detected for group', groupId, '- rehydrating...');
+        }
         get().loadGroupFromSupabase(groupId, true);
       }, 200);
     };
@@ -580,12 +585,16 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     }
 
     channel.subscribe((status) => {
-      console.log(`[GROUP STORE REALTIME] Subscription status for group ${groupId}:`, status);
+      if (__DEV__) {
+        console.log(`[GROUP STORE REALTIME] Subscription status for group ${groupId}:`, status);
+      }
     });
     activeRealtimeChannels.add(channel);
 
     return () => {
-      console.log('[GROUP STORE REALTIME] Unsubscribing channel for group:', groupId);
+      if (__DEV__) {
+        console.log('[GROUP STORE REALTIME] Unsubscribing channel for group:', groupId);
+      }
       activeRealtimeChannels.delete(channel);
       if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
@@ -670,6 +679,13 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     set((state) => ({
       groups: state.groups.map((g) => (g.id === id ? { ...g, ...updates } : g)),
     }));
+
+    SupabaseQueries.updateGroupInSupabase(id, {
+      ...(data.name ? { name: data.name.trim() } : {}),
+      ...(data.icon ? { icon: data.icon.trim() } : {}),
+    }).catch((err) => {
+      console.warn('[GROUP STORE] Non-fatal: failed to sync group update:', err);
+    });
   },
 
   deleteGroup: (id) => {
@@ -680,6 +696,10 @@ export const useGroupStore = create<GroupState>((set, get) => ({
       groupExpenses: state.groupExpenses.filter((e) => e.groupId !== id),
       groupSettlements: state.groupSettlements.filter((s) => s.groupId !== id),
     }));
+
+    SupabaseQueries.deleteGroupInSupabase(id).catch((err) => {
+      console.warn('[GROUP STORE] Non-fatal: failed to sync group deletion:', err);
+    });
   },
 
   addGroupMember: (groupId, friendId) => {
@@ -717,19 +737,33 @@ export const useGroupStore = create<GroupState>((set, get) => ({
     }
 
     const { groupExpenses, groupSettlements } = get();
+    const group = get().getGroupById(groupId);
+    const targetMember = group?.members?.find((m) => m.friendId === friendId || m.id === friendId);
+    const targetMemberId = targetMember?.id;
+    const targetUserId = targetMember?.userId;
 
-    // Check if this member has any existing expense involvement
+    // Check if this member has any existing expense or settlement involvement (by friendId, memberId, or userId)
     const hasExpense = groupExpenses.some(
       (e) =>
         e.groupId === groupId &&
         (e.paidByFriendId === friendId ||
-          e.participants?.some((p) => p.friendId === friendId))
+          (targetMemberId && e.paidByMemberId === targetMemberId) ||
+          (targetUserId && e.paidByUserId === targetUserId) ||
+          e.participants?.some(
+            (p) =>
+              p.friendId === friendId ||
+              (targetMemberId && p.memberId === targetMemberId) ||
+              (targetUserId && p.userId === targetUserId)
+          ))
     );
 
     const hasSettlement = groupSettlements.some(
       (s) =>
         s.groupId === groupId &&
-        (s.fromFriendId === friendId || s.toFriendId === friendId)
+        (s.fromFriendId === friendId ||
+          s.toFriendId === friendId ||
+          (targetMemberId && (s.fromMemberId === targetMemberId || s.toMemberId === targetMemberId)) ||
+          (targetUserId && (s.fromUserId === targetUserId || s.toUserId === targetUserId)))
     );
 
     if (hasExpense || hasSettlement) {
@@ -746,11 +780,17 @@ export const useGroupStore = create<GroupState>((set, get) => ({
         g.id === groupId
           ? {
               ...g,
-              members: (g.members || []).filter((m) => m.friendId !== friendId),
+              members: (g.members || []).filter((m) => m.friendId !== friendId && m.id !== targetMemberId),
             }
           : g
       ),
     }));
+
+    if (targetMemberId) {
+      SupabaseQueries.removeGroupMemberFromSupabase(groupId, targetMemberId).catch((err) => {
+        console.warn('[GROUP STORE] Non-fatal: failed to sync member removal:', err);
+      });
+    }
 
     return { success: true };
   },
@@ -1502,18 +1542,44 @@ export const useGroupStore = create<GroupState>((set, get) => ({
 
     console.log('[GROUP JOIN] 9. Create membership operation for user:', currentUserId, 'in group:', invite.groupId);
 
-    // 1. Insert & verify membership in Supabase (shared backend) FIRST
-    const remoteJoinRes = await SupabaseQueries.joinGroupInSupabase(invite.groupId, newMember);
-    if (!remoteJoinRes.success) {
-      console.error('[GROUP JOIN] Supabase join failed:', remoteJoinRes.message);
+    // 1. Join via secure invite RPC in Supabase (shared backend) FIRST
+    let joinedMember = newMember;
+    const rpcJoinRes = await SupabaseQueries.joinGroupByInviteCodeInSupabase(
+      normalizedCode,
+      currentUserName,
+      currentAvatar
+    );
+
+    if (rpcJoinRes.success) {
+      if (rpcJoinRes.alreadyMember) {
+        await get().loadGroupFromSupabase(invite.groupId);
+        return {
+          success: false,
+          message: "You're already a member of this group.",
+          group: get().getGroupById(invite.groupId) || group,
+        };
+      }
+      if (rpcJoinRes.member) {
+        joinedMember = rpcJoinRes.member;
+      }
+    } else if (rpcJoinRes.message?.includes('migration 09 required')) {
+      const legacyJoinRes = await SupabaseQueries.joinGroupInSupabase(invite.groupId, newMember);
+      if (!legacyJoinRes.success) {
+        return {
+          success: false,
+          message: legacyJoinRes.message || 'Failed to join group in database. Please check your internet connection.',
+        };
+      }
+    } else {
+      console.error('[GROUP JOIN] Supabase join failed:', rpcJoinRes.message);
       return {
         success: false,
-        message: remoteJoinRes.message || 'Failed to join group in database. Please check your internet connection.',
+        message: rpcJoinRes.message || 'Failed to join group in database. Please check your internet connection.',
       };
     }
 
     // 2. Cache membership and group into local repository
-    const dbResult = repository.joinGroup(invite.groupId, newMember, group);
+    const dbResult = repository.joinGroup(invite.groupId, joinedMember, group);
     console.log('[GROUP JOIN] 10. Local repository cache response:', dbResult);
 
     // 3. Update reactive state immediately
